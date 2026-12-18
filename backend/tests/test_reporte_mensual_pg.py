@@ -18,10 +18,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL not set")
 
-from sqlalchemy import create_engine  # noqa: E402
-from sqlalchemy.orm import sessionmaker  # noqa: E402
-
-from app.database import Base  # noqa: E402
 from app.models.db_models import (  # noqa: E402
     BalanceInicial,
     Categoria,
@@ -32,33 +28,6 @@ from app.models.db_models import (  # noqa: E402
 )
 from app.repositories.balance_inicial_repository import BalanceInicialRepository  # noqa: E402
 from app.repositories.reporte_mensual_repository import ReporteMensualRepository  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def engine():
-    eng = create_engine(TEST_DATABASE_URL)
-    Base.metadata.create_all(bind=eng)
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def db(engine):
-    connection = engine.connect()
-    trans = connection.begin()
-    session = sessionmaker(bind=connection, join_transaction_mode="create_savepoint")()
-    yield session
-    session.close()
-    trans.rollback()
-    connection.close()
-
-
-@pytest.fixture
-def usuario(db):
-    user = Usuario(id=uuid4(), email=f"{uuid4()}@test.local", full_name="Test")
-    db.add(user)
-    db.flush()
-    return user
 
 
 def add_tx(db, usuario, tipo, monto, fecha, moneda="ARS", monto_ars=None, categoria=None, metodo=None):
@@ -223,3 +192,169 @@ def test_monedas_del_mes_lists_currencies_with_data(db, usuario):
     add_tx(db, usuario, "ingreso", 1, date(2026, 12, 2), moneda="BRL", monto_ars=200)
 
     assert ReporteMensualRepository(db).monedas_del_mes(usuario.id, "2026-11") == ["ARS", "EUR", "USD"]
+
+
+# ---------------------------------------------------------------------------
+# Legacy rows (review advisory R3-002): NULL currency, NULL amount, lowercase code
+# ---------------------------------------------------------------------------
+
+def test_resumen_handles_legacy_rows(db, usuario):
+    tx_null_moneda = add_tx(db, usuario, "ingreso", 100, date(2026, 11, 1))
+    tx_null_moneda.moneda = None
+    tx_null_monto = add_tx(db, usuario, "gasto", 0, date(2026, 11, 2), monto_ars=-40)
+    tx_null_monto.monto = None
+    add_tx(db, usuario, "ingreso", 5, date(2026, 11, 3), moneda="usd", monto_ars=6000)
+    db.flush()
+
+    ars = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "ARS")
+    usd = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "USD")
+
+    assert (ars["total_ingresos"], ars["total_gastos"]) == (Decimal("100"), Decimal("40"))
+    assert usd["total_ingresos"] == Decimal("5")
+
+
+# ---------------------------------------------------------------------------
+# S3 / S4: monthly close
+# ---------------------------------------------------------------------------
+from app.repositories.cierre_mensual_repository import (  # noqa: E402
+    CierreMensualError,
+    CierreMensualRepository,
+    MesCerradoError,
+)
+from app.repositories.transaccion_repository import TransaccionRepository  # noqa: E402
+
+HOY = date(2026, 12, 18)
+
+
+def test_close_freezes_snapshot_and_carries_closing_balance(db, usuario):
+    add_opening(db, usuario, "2026-11", 1000)
+    add_tx(db, usuario, "ingreso", 500, date(2026, 11, 5))
+    add_tx(db, usuario, "gasto", 200, date(2026, 11, 6))
+    cierres = CierreMensualRepository(db)
+
+    cierres.cerrar(usuario.id, "2026-11", hoy=HOY)
+
+    snap = cierres.get_snapshot(usuario.id, "2026-11", "ARS")
+    assert snap["saldo_final"] == Decimal("1300")
+    assert cierres.esta_cerrado(usuario.id, "2026-11")
+    dic = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-12", "ARS")
+    assert dic["saldo_inicial"] == Decimal("1300")
+    neto = BalanceInicialRepository(db).calcular_balance_neto(usuario.id, "2026-12", "ARS")
+    assert neto["balance_neto"] == 1300.0
+
+
+def test_close_carry_wins_over_stale_opening_and_allows_negative(db, usuario):
+    add_opening(db, usuario, "2026-10", 100)
+    add_tx(db, usuario, "gasto", 300, date(2026, 10, 5))
+    add_opening(db, usuario, "2026-11", 999)  # manual value set before the close
+    CierreMensualRepository(db).cerrar(usuario.id, "2026-10", hoy=HOY)
+
+    r = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "ARS")
+
+    assert r["saldo_inicial"] == Decimal("-200")
+
+
+def test_close_snapshot_has_one_row_per_currency(db, usuario):
+    add_tx(db, usuario, "ingreso", 10, date(2026, 11, 1), moneda="USD", monto_ars=12000)
+    add_tx(db, usuario, "ingreso", 10, date(2026, 11, 1))
+
+    snaps = CierreMensualRepository(db).cerrar(usuario.id, "2026-11", hoy=HOY)
+
+    assert sorted(s["moneda"] for s in snaps) == ["ARS", "USD"]
+    assert CierreMensualRepository(db).monedas_cerradas(usuario.id, "2026-11") == ["ARS", "USD"]
+
+
+def test_close_rules(db, usuario):
+    cierres = CierreMensualRepository(db)
+    with pytest.raises(CierreMensualError, match="Solo podés cerrar meses que ya terminaron."):
+        cierres.cerrar(usuario.id, "2026-12", hoy=HOY)
+
+    cierres.cerrar(usuario.id, "2026-09", hoy=HOY)  # first close: any finished month
+    with pytest.raises(CierreMensualError, match="Este mes ya está cerrado."):
+        cierres.cerrar(usuario.id, "2026-09", hoy=HOY)
+    with pytest.raises(CierreMensualError, match="Primero cerrá 2026-10"):
+        cierres.cerrar(usuario.id, "2026-11", hoy=HOY)
+    with pytest.raises(CierreMensualError, match="Ya hay un mes posterior cerrado"):
+        cierres.cerrar(usuario.id, "2026-08", hoy=HOY)
+
+
+def test_reopen_only_latest_closed_month(db, usuario):
+    cierres = CierreMensualRepository(db)
+    cierres.cerrar(usuario.id, "2026-10", hoy=HOY)
+    cierres.cerrar(usuario.id, "2026-11", hoy=HOY)
+
+    with pytest.raises(CierreMensualError, match=r"Solo podés reabrir el último mes cerrado \(2026-11\)\."):
+        cierres.reabrir(usuario.id, "2026-10")
+    with pytest.raises(CierreMensualError, match="Este mes no está cerrado."):
+        cierres.reabrir(usuario.id, "2026-09")
+
+    cierres.reabrir(usuario.id, "2026-11")
+    assert cierres.meses_cerrados(usuario.id) == ["2026-10"]
+
+
+def test_movements_in_closed_month_are_blocked(db, usuario):
+    tx = add_tx(db, usuario, "gasto", 100, date(2026, 11, 10))
+    open_tx = add_tx(db, usuario, "gasto", 50, date(2026, 12, 2))
+    CierreMensualRepository(db).cerrar(usuario.id, "2026-11", hoy=HOY)
+    repo = TransaccionRepository(db)
+    msg = "Este mes está cerrado. Reabrilo para modificar movimientos."
+
+    with pytest.raises(MesCerradoError, match=msg):
+        repo.create({"usuario_id": usuario.id, "tipo": "gasto", "monto": -1, "monto_ars": -1,
+                     "moneda": "ARS", "fecha_transaccion": date(2026, 11, 30)})
+    with pytest.raises(MesCerradoError, match=msg):
+        repo.update(tx.id, {"descripcion": "edit"})
+    with pytest.raises(MesCerradoError, match=msg):
+        repo.update(open_tx.id, {"fecha_transaccion": "2026-11-15"})
+    with pytest.raises(MesCerradoError, match=msg):
+        repo.delete(tx.id)
+
+    # open month keeps working
+    assert repo.update(open_tx.id, {"descripcion": "ok"})["descripcion"] == "ok"
+
+
+def test_opening_balance_of_closed_or_following_month_is_locked(db, usuario):
+    from app.schemas.balance_inicial import BalanceInicialCreate
+
+    CierreMensualRepository(db).cerrar(usuario.id, "2026-10", hoy=HOY)
+    repo = BalanceInicialRepository(db)
+
+    for mes in ("2026-10", "2026-11"):
+        with pytest.raises(MesCerradoError, match="depende de un mes cerrado"):
+            repo.upsert(usuario.id, BalanceInicialCreate(mes=mes, moneda="ARS", monto=5))
+    assert repo.upsert(usuario.id, BalanceInicialCreate(mes="2026-12", moneda="ARS", monto=5))
+
+
+# Verifier blocker B2: closing locks history and carries every currency with history.
+def test_close_includes_currency_with_only_earlier_movements(db, usuario):
+    add_tx(db, usuario, "ingreso", 100, date(2026, 9, 5), moneda="USD", monto_ars=120000)
+    add_tx(db, usuario, "ingreso", 10, date(2026, 10, 5))
+
+    snaps = CierreMensualRepository(db).cerrar(usuario.id, "2026-10", hoy=HOY)
+
+    assert sorted(s["moneda"] for s in snaps) == ["ARS", "USD"]
+    usd = CierreMensualRepository(db).get_snapshot(usuario.id, "2026-10", "USD")
+    assert usd["saldo_final"] == Decimal("100")
+
+
+def test_months_before_a_closed_month_are_locked(db, usuario):
+    earlier = add_tx(db, usuario, "ingreso", 100, date(2026, 9, 5), moneda="USD", monto_ars=120000)
+    add_tx(db, usuario, "ingreso", 10, date(2026, 10, 5))
+    CierreMensualRepository(db).cerrar(usuario.id, "2026-10", hoy=HOY)
+    repo = TransaccionRepository(db)
+
+    with pytest.raises(MesCerradoError, match="Este mes está cerrado. Reabrilo para modificar movimientos."):
+        repo.update(earlier.id, {"monto": 40})
+    with pytest.raises(MesCerradoError):
+        repo.create({"usuario_id": usuario.id, "tipo": "gasto", "monto": -1, "monto_ars": -1,
+                     "moneda": "ARS", "fecha_transaccion": date(2025, 1, 1)})
+    assert CierreMensualRepository(db).get_snapshot(usuario.id, "2026-10", "USD")["saldo_final"] == Decimal("100")
+
+
+def test_opening_balance_before_a_closed_month_is_locked(db, usuario):
+    from app.schemas.balance_inicial import BalanceInicialCreate
+
+    CierreMensualRepository(db).cerrar(usuario.id, "2026-10", hoy=HOY)
+
+    with pytest.raises(MesCerradoError, match="depende de un mes cerrado"):
+        BalanceInicialRepository(db).upsert(usuario.id, BalanceInicialCreate(mes="2026-08", moneda="ARS", monto=5))

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.models.db_models import (
     BalanceInicial,
+    CierreMensual,
     Categoria,
     MetodoPago,
     PagoPendiente,
@@ -24,6 +25,7 @@ from app.repositories.movimientos_mensuales import (
     currency_filter,
     month_range,
     previous_month,
+    resolve_anchor,
     sum_income_expenses,
 )
 
@@ -46,29 +48,18 @@ class ReporteMensualRepository:
     def calcular_saldo_inicial(self, usuario_id: UUID, mes: str, moneda: str) -> Decimal:
         """Opening balance of a month.
 
-        Uses the most recent configured opening balance (BalanceInicial) with
-        mes <= target and carries forward every movement between that month and
-        the end of the previous month. Without any configured balance it starts at 0
-        from the first movement, matching calcular_balance_neto.
+        Starts from the closest known balance (configured opening balance or the
+        closing balance of a closed month, see resolve_anchor) and carries forward
+        every movement up to the end of the previous month. Without any known
+        balance it starts at 0 from the first movement, like calcular_balance_neto.
         """
-        ancla = (
-            self.db.query(BalanceInicial)
-            .filter(
-                BalanceInicial.usuario_id == usuario_id,
-                func.upper(BalanceInicial.moneda) == moneda.upper(),
-                BalanceInicial.mes <= mes,
-            )
-            .order_by(BalanceInicial.mes.desc())
-            .first()
-        )
-        if ancla and ancla.mes == mes:
-            return Decimal(ancla.monto)
-
+        monto, desde_mes = resolve_anchor(self.db, usuario_id, mes, moneda)
+        if desde_mes == mes:
+            return monto
         _, fin_mes_anterior = month_range(previous_month(mes))
-        desde = month_range(ancla.mes)[0] if ancla else None
+        desde = month_range(desde_mes)[0] if desde_mes else None
         ingresos, gastos = sum_income_expenses(self.db, usuario_id, moneda, desde, fin_mes_anterior)
-        base = Decimal(ancla.monto) if ancla else Decimal("0")
-        return base + ingresos - gastos
+        return monto + ingresos - gastos
 
     # ------------------------------------------------------------------
     # Monthly summary
@@ -111,15 +102,16 @@ class ReporteMensualRepository:
         }
 
     def monedas_del_mes(self, usuario_id: UUID, mes: str) -> List[str]:
-        """Currencies with movements in the month or a configured opening balance up to it."""
-        desde, hasta = month_range(mes)
+        """Currencies with any history up to the end of the month.
+
+        Movements on or before the month end, configured opening balances up to it,
+        or closes before it: a currency whose last movement is months old still has
+        a balance that must be reported and carried forward.
+        """
+        _, hasta = month_range(mes)
         de_movimientos = (
             self.db.query(func.upper(func.coalesce(Transaccion.moneda, DEFAULT_CURRENCY)))
-            .filter(
-                Transaccion.usuario_id == usuario_id,
-                Transaccion.fecha_transaccion >= desde,
-                Transaccion.fecha_transaccion <= hasta,
-            )
+            .filter(Transaccion.usuario_id == usuario_id, Transaccion.fecha_transaccion <= hasta)
             .distinct()
             .all()
         )
@@ -129,7 +121,13 @@ class ReporteMensualRepository:
             .distinct()
             .all()
         )
-        return sorted({row[0] for row in de_movimientos} | {row[0] for row in de_balances})
+        de_cierres = (
+            self.db.query(func.upper(CierreMensual.moneda))
+            .filter(CierreMensual.usuario_id == usuario_id, CierreMensual.mes < mes)
+            .distinct()
+            .all()
+        )
+        return sorted({row[0] for rows in (de_movimientos, de_balances, de_cierres) for row in rows})
 
     # ------------------------------------------------------------------
     # Helpers

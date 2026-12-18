@@ -10,7 +10,7 @@ from datetime import datetime, date
 from decimal import Decimal
 
 from app.models.db_models import BalanceInicial
-from app.repositories.movimientos_mensuales import month_range, sum_income_expenses
+from app.repositories.movimientos_mensuales import month_range, resolve_anchor, sum_income_expenses
 from app.repositories.objetivo_ahorro_repository import ObjetivoAhorroRepository
 from app.schemas.balance_inicial import BalanceInicialCreate, BalanceInicialUpdate
 
@@ -22,6 +22,12 @@ class BalanceInicialRepository:
     
     def __init__(self, db: Session):
         self.db = db
+
+    def _assert_editable(self, usuario_id: UUID, mes: str) -> None:
+        # Opening balances derived from a closed month cannot be edited by hand.
+        from app.repositories.cierre_mensual_repository import CierreMensualRepository
+
+        CierreMensualRepository(self.db).assert_saldo_inicial_editable(usuario_id, mes)
     
     def get_all(self, usuario_id: UUID, mes: Optional[str] = None) -> List[dict]:
         """
@@ -99,6 +105,7 @@ class BalanceInicialRepository:
             ValueError: Si ya existe un balance para ese mes y moneda
         """
         # Verificar si ya existe
+        self._assert_editable(usuario_id, data.mes)
         existing = self.get_by_mes_moneda(usuario_id, data.mes, data.moneda)
         if existing:
             raise ValueError(f"Ya existe un balance inicial para {data.mes} en {data.moneda}")
@@ -140,6 +147,8 @@ class BalanceInicialRepository:
         
         if not balance:
             raise ValueError("Balance inicial no encontrado")
+
+        self._assert_editable(usuario_id, balance.mes)
         
         # Actualizar campos
         if data.monto is not None:
@@ -172,6 +181,8 @@ class BalanceInicialRepository:
         
         if not balance:
             return False
+
+        self._assert_editable(usuario_id, balance.mes)
         
         self.db.delete(balance)
         self.db.commit()
@@ -189,6 +200,7 @@ class BalanceInicialRepository:
         Returns:
             Balance inicial creado o actualizado
         """
+        self._assert_editable(usuario_id, data.mes)
         existing = self.get_by_mes_moneda(usuario_id, data.mes, data.moneda)
         
         if existing:
@@ -250,6 +262,7 @@ class BalanceInicialRepository:
         Returns:
             Lista de balances copiados
         """
+        self._assert_editable(usuario_id, mes_destino)
         # Obtener balances del mes origen
         balances_origen = self.get_all(usuario_id, mes_origen)
         
@@ -303,21 +316,8 @@ class BalanceInicialRepository:
         contarse como disponible. Los aportes generados por transacciones no se
         restan acá porque ya impactaron en ingresos/gastos.
         """
-        ancla = (
-            self.db.query(BalanceInicial)
-            .filter(
-                and_(
-                    BalanceInicial.usuario_id == usuario_id,
-                    BalanceInicial.moneda == moneda,
-                    BalanceInicial.mes <= mes,
-                )
-            )
-            .order_by(BalanceInicial.mes.desc())
-            .first()
-        )
-
-        saldo_inicial = ancla.monto if ancla else Decimal("0")
-        fecha_desde = date.fromisoformat(f"{ancla.mes}-01") if ancla else None
+        saldo_inicial, mes_ancla = resolve_anchor(self.db, usuario_id, mes, moneda)
+        fecha_desde = date.fromisoformat(f"{mes_ancla}-01") if mes_ancla else None
 
         _, fecha_hasta = month_range(mes)
 
@@ -333,7 +333,7 @@ class BalanceInicialRepository:
         return {
             "mes": mes,
             "moneda": moneda,
-            "mes_ancla": ancla.mes if ancla else None,
+            "mes_ancla": mes_ancla,
             "saldo_inicial": float(saldo_inicial),
             "ingresos": float(ingresos),
             "gastos": float(gastos),

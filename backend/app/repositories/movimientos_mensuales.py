@@ -14,7 +14,7 @@ from uuid import UUID
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
-from app.models.db_models import Transaccion
+from app.models.db_models import BalanceInicial, CierreMensual, Transaccion
 
 DEFAULT_CURRENCY = "ARS"
 
@@ -66,3 +66,39 @@ def sum_income_expenses(
         query = query.filter(Transaccion.fecha_transaccion >= desde)
     ingresos, gastos = query.first()
     return Decimal(ingresos), Decimal(gastos)
+
+
+def resolve_anchor(db: Session, usuario_id: UUID, mes: str, moneda: str) -> Tuple[Decimal, Optional[str]]:
+    """Known balance to start counting from, for a target month.
+
+    Returns (amount, start_month): the balance at the start of ``start_month``.
+    Candidates are the latest configured opening balance (BalanceInicial, mes <= target)
+    and the latest closed month before the target, whose closing balance is the opening
+    balance of the following month. The later starting month wins; on a tie the
+    closing balance wins. Without candidates it returns (0, None): count every movement.
+    """
+    balance = (
+        db.query(BalanceInicial)
+        .filter(
+            BalanceInicial.usuario_id == usuario_id,
+            func.upper(BalanceInicial.moneda) == moneda.upper(),
+            BalanceInicial.mes <= mes,
+        )
+        .order_by(BalanceInicial.mes.desc())
+        .first()
+    )
+    cierre = (
+        db.query(CierreMensual)
+        .filter(
+            CierreMensual.usuario_id == usuario_id,
+            func.upper(CierreMensual.moneda) == moneda.upper(),
+            CierreMensual.mes < mes,
+        )
+        .order_by(CierreMensual.mes.desc())
+        .first()
+    )
+    if cierre is not None and (balance is None or next_month(cierre.mes) >= balance.mes):
+        return Decimal(cierre.saldo_final), next_month(cierre.mes)
+    if balance is not None:
+        return Decimal(balance.monto), balance.mes
+    return Decimal("0"), None

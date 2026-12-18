@@ -82,6 +82,7 @@ from app.routers.presupuestos import router as presupuestos_router
 from app.routers.objetivos import router as objetivos_router
 from app.routers.monedas_usuario import router as monedas_usuario_router
 from app.routers.balance_inicial import router as balance_inicial_router
+from app.repositories.cierre_mensual_repository import CierreMensualError, MesCerradoError
 from app.middleware.rate_limiting import RateLimitingMiddleware
 from app.middleware.security import (
     SecurityHeadersMiddleware,
@@ -167,6 +168,23 @@ async def http_exception_handler(request: Request, exc: HTTPException):
             "error": True,
             "status_code": exc.status_code,
             "message": exc.detail,
+            "path": str(request.url.path),
+            "method": request.method,
+        },
+    )
+
+
+@app.exception_handler(MesCerradoError)
+@app.exception_handler(CierreMensualError)
+async def monthly_close_exception_handler(request: Request, exc: Exception):
+    """Writes that break the monthly-close rules answer 409 with a readable message."""
+    return JSONResponse(
+        status_code=409,
+        content={
+            "error": True,
+            "status_code": 409,
+            "message": exc.message,
+            "detail": exc.message,
             "path": str(request.url.path),
             "method": request.method,
         },

@@ -1,0 +1,225 @@
+"""Monthly balance report tests against a real PostgreSQL database.
+
+Set TEST_DATABASE_URL (e.g. postgresql+psycopg2://postgres:test@127.0.0.1:55471/finanzas_test)
+to run them; they are skipped otherwise. Every test runs inside a transaction that is
+rolled back, so the database stays empty between tests.
+"""
+import os
+import sys
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
+pytestmark = pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL not set")
+
+from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+
+from app.database import Base  # noqa: E402
+from app.models.db_models import (  # noqa: E402
+    BalanceInicial,
+    Categoria,
+    MetodoPago,
+    PagoPendiente,
+    Transaccion,
+    Usuario,
+)
+from app.repositories.balance_inicial_repository import BalanceInicialRepository  # noqa: E402
+from app.repositories.reporte_mensual_repository import ReporteMensualRepository  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def engine():
+    eng = create_engine(TEST_DATABASE_URL)
+    Base.metadata.create_all(bind=eng)
+    yield eng
+    eng.dispose()
+
+
+@pytest.fixture
+def db(engine):
+    connection = engine.connect()
+    trans = connection.begin()
+    session = sessionmaker(bind=connection, join_transaction_mode="create_savepoint")()
+    yield session
+    session.close()
+    trans.rollback()
+    connection.close()
+
+
+@pytest.fixture
+def usuario(db):
+    user = Usuario(id=uuid4(), email=f"{uuid4()}@test.local", full_name="Test")
+    db.add(user)
+    db.flush()
+    return user
+
+
+def add_tx(db, usuario, tipo, monto, fecha, moneda="ARS", monto_ars=None, categoria=None, metodo=None):
+    signed = Decimal(str(monto)) if tipo == "ingreso" else -Decimal(str(monto))
+    tx = Transaccion(
+        id=uuid4(),
+        usuario_id=usuario.id,
+        tipo=tipo,
+        monto=signed,
+        moneda=moneda,
+        monto_ars=Decimal(str(monto_ars)) if monto_ars is not None else signed,
+        fecha_transaccion=fecha,
+        categoria_id=categoria.id if categoria else None,
+        metodo_pago_id=metodo.id if metodo else None,
+    )
+    db.add(tx)
+    db.flush()
+    return tx
+
+
+def add_opening(db, usuario, mes, monto, moneda="ARS"):
+    bal = BalanceInicial(id=uuid4(), usuario_id=usuario.id, mes=mes, moneda=moneda, monto=Decimal(str(monto)))
+    db.add(bal)
+    db.flush()
+    return bal
+
+
+# ---------------------------------------------------------------------------
+# S2: calcular_balance_neto only counts movements of the requested currency
+# ---------------------------------------------------------------------------
+
+def test_balance_neto_excludes_other_currencies(db, usuario):
+    add_opening(db, usuario, "2026-11", 1000, "USD")
+    add_tx(db, usuario, "ingreso", 200, date(2026, 11, 5), moneda="USD", monto_ars=240000)
+    add_tx(db, usuario, "gasto", 50000, date(2026, 11, 6), moneda="ARS")
+
+    result = BalanceInicialRepository(db).calcular_balance_neto(usuario.id, "2026-11", "USD")
+
+    assert result["ingresos"] == 200.0
+    assert result["gastos"] == 0.0
+    assert result["balance_neto"] == 1200.0
+
+
+def test_balance_neto_ars_only_data_unchanged(db, usuario):
+    add_opening(db, usuario, "2026-11", 10000)
+    add_tx(db, usuario, "ingreso", 5000, date(2026, 11, 1))
+    add_tx(db, usuario, "gasto", 3000, date(2026, 11, 30))
+    add_tx(db, usuario, "gasto", 999, date(2026, 12, 1))  # next month, excluded
+
+    result = BalanceInicialRepository(db).calcular_balance_neto(usuario.id, "2026-11", "ARS")
+
+    assert result["saldo_inicial"] == 10000.0
+    assert result["ingresos"] == 5000.0
+    assert result["gastos"] == 3000.0
+    assert result["balance_neto"] == 12000.0
+
+
+# ---------------------------------------------------------------------------
+# S1 / S7: monthly summary per currency
+# ---------------------------------------------------------------------------
+
+def test_resumen_equation_and_month_boundaries(db, usuario):
+    add_opening(db, usuario, "2026-11", 10000)
+    add_tx(db, usuario, "gasto", 100, date(2026, 10, 31))  # before anchor, ignored
+    add_tx(db, usuario, "ingreso", 5000, date(2026, 11, 1))
+    add_tx(db, usuario, "gasto", 3000, date(2026, 11, 30))
+    add_tx(db, usuario, "gasto", 999, date(2026, 12, 1))
+
+    r = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "ARS")
+
+    assert r["saldo_inicial"] == Decimal("10000")
+    assert r["total_ingresos"] == Decimal("5000")
+    assert r["total_gastos"] == Decimal("3000")
+    assert r["saldo_final"] == Decimal("12000")
+    assert r["cantidad_movimientos"] == 2
+
+
+def test_resumen_opening_carries_previous_months_without_explicit_balance(db, usuario):
+    add_opening(db, usuario, "2026-10", 1000)
+    add_tx(db, usuario, "ingreso", 500, date(2026, 10, 10))
+    add_tx(db, usuario, "gasto", 200, date(2026, 10, 20))
+    add_tx(db, usuario, "gasto", 100, date(2026, 11, 3))
+
+    r = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "ARS")
+
+    assert r["saldo_inicial"] == Decimal("1300")
+    assert r["saldo_final"] == Decimal("1200")
+    neto = BalanceInicialRepository(db).calcular_balance_neto(usuario.id, "2026-11", "ARS")
+    assert neto["balance_neto"] == float(r["saldo_final"])
+
+
+def test_resumen_uses_original_amount_and_ignores_other_currency(db, usuario):
+    add_tx(db, usuario, "ingreso", 300, date(2026, 11, 2), moneda="USD", monto_ars=360000)
+    add_tx(db, usuario, "gasto", 7000, date(2026, 11, 2), moneda="ARS")
+
+    r = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "USD")
+
+    assert r["saldo_inicial"] == Decimal("0")
+    assert r["total_ingresos"] == Decimal("300")
+    assert r["total_gastos"] == Decimal("0")
+    assert r["saldo_final"] == Decimal("300")
+
+
+def test_resumen_breakdowns_by_category_and_payment_method(db, usuario):
+    comida = Categoria(id=uuid4(), nombre="Comida", tipo="gasto", color="#e9444f", usuario_id=usuario.id)
+    sueldo = Categoria(id=uuid4(), nombre="Sueldo", tipo="ingreso", color="#4e913f", usuario_id=usuario.id)
+    efectivo = MetodoPago(id=uuid4(), nombre="Efectivo", color="#957fb8", usuario_id=usuario.id)
+    db.add_all([comida, sueldo, efectivo])
+    db.flush()
+    add_tx(db, usuario, "ingreso", 1000, date(2026, 11, 1), categoria=sueldo)
+    add_tx(db, usuario, "gasto", 300, date(2026, 11, 2), categoria=comida, metodo=efectivo)
+    add_tx(db, usuario, "gasto", 100, date(2026, 11, 3))
+
+    r = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "ARS")
+
+    assert r["ingresos_por_categoria"] == [
+        {"id": str(sueldo.id), "nombre": "Sueldo", "color": "#4e913f", "total": Decimal("1000"), "porcentaje": 100.0},
+    ]
+    assert r["gastos_por_categoria"] == [
+        {"id": str(comida.id), "nombre": "Comida", "color": "#e9444f", "total": Decimal("300"), "porcentaje": 75.0},
+        {"id": None, "nombre": "Sin categoría", "color": None, "total": Decimal("100"), "porcentaje": 25.0},
+    ]
+    assert r["gastos_por_metodo_pago"] == [
+        {"id": str(efectivo.id), "nombre": "Efectivo", "color": "#957fb8", "total": Decimal("300"), "porcentaje": 75.0},
+        {"id": None, "nombre": "Sin método", "color": None, "total": Decimal("100"), "porcentaje": 25.0},
+    ]
+
+
+def test_resumen_lists_due_payments_of_the_month_in_currency(db, usuario):
+    db.add_all([
+        PagoPendiente(id=uuid4(), usuario_id=usuario.id, nombre="Luz", monto=Decimal("800"), moneda="ARS",
+                      fechavencimiento=date(2026, 11, 10), estado="pagado", fechapago=date(2026, 11, 9)),
+        PagoPendiente(id=uuid4(), usuario_id=usuario.id, nombre="Gas", monto=Decimal("500"), moneda="ARS",
+                      fechavencimiento=date(2026, 11, 20), estado="pendiente"),
+        PagoPendiente(id=uuid4(), usuario_id=usuario.id, nombre="Hosting", monto=Decimal("10"), moneda="USD",
+                      fechavencimiento=date(2026, 11, 20), estado="pendiente"),
+        PagoPendiente(id=uuid4(), usuario_id=usuario.id, nombre="Agua", monto=Decimal("300"), moneda="ARS",
+                      fechavencimiento=date(2026, 12, 1), estado="pendiente"),
+    ])
+    db.flush()
+
+    r = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "ARS")
+
+    assert [(v["nombre"], v["estado"]) for v in r["vencimientos"]] == [("Luz", "pagado"), ("Gas", "pendiente")]
+    assert r["total_vencimientos_pendientes"] == Decimal("500")
+
+
+def test_resumen_empty_month(db, usuario):
+    r = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "ARS")
+
+    assert r["saldo_inicial"] == Decimal("0")
+    assert r["saldo_final"] == Decimal("0")
+    assert r["cantidad_movimientos"] == 0
+    assert r["gastos_por_categoria"] == []
+    assert r["vencimientos"] == []
+
+
+def test_monedas_del_mes_lists_currencies_with_data(db, usuario):
+    add_opening(db, usuario, "2026-11", 100, "EUR")
+    add_tx(db, usuario, "ingreso", 1, date(2026, 11, 2), moneda="USD", monto_ars=1200)
+    add_tx(db, usuario, "ingreso", 1, date(2026, 11, 2), moneda="ARS")
+    add_tx(db, usuario, "ingreso", 1, date(2026, 12, 2), moneda="BRL", monto_ars=200)
+
+    assert ReporteMensualRepository(db).monedas_del_mes(usuario.id, "2026-11") == ["ARS", "EUR", "USD"]

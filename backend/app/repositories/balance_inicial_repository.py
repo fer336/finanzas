@@ -3,14 +3,14 @@ Repository para Balance Inicial
 Maneja las operaciones CRUD de balances iniciales por mes y moneda
 """
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, func, case
+from sqlalchemy import and_
 from typing import List, Optional
 from uuid import UUID
 from datetime import datetime, date
 from decimal import Decimal
-import calendar
 
-from app.models.db_models import BalanceInicial, Transaccion
+from app.models.db_models import BalanceInicial
+from app.repositories.movimientos_mensuales import month_range, sum_income_expenses
 from app.repositories.objetivo_ahorro_repository import ObjetivoAhorroRepository
 from app.schemas.balance_inicial import BalanceInicialCreate, BalanceInicialUpdate
 
@@ -319,29 +319,10 @@ class BalanceInicialRepository:
         saldo_inicial = ancla.monto if ancla else Decimal("0")
         fecha_desde = date.fromisoformat(f"{ancla.mes}-01") if ancla else None
 
-        anio, mes_num = (int(p) for p in mes.split("-"))
-        ultimo_dia = calendar.monthrange(anio, mes_num)[1]
-        fecha_hasta = date(anio, mes_num, ultimo_dia)
+        _, fecha_hasta = month_range(mes)
 
-        query = self.db.query(
-            func.coalesce(
-                func.sum(case((Transaccion.tipo == "ingreso", func.abs(Transaccion.monto_ars)), else_=0)),
-                0,
-            ),
-            func.coalesce(
-                func.sum(case((Transaccion.tipo == "gasto", func.abs(Transaccion.monto_ars)), else_=0)),
-                0,
-            ),
-        ).filter(
-            Transaccion.usuario_id == usuario_id,
-            Transaccion.fecha_transaccion <= fecha_hasta,
-        )
-        if fecha_desde:
-            query = query.filter(Transaccion.fecha_transaccion >= fecha_desde)
-
-        ingresos, gastos = query.first()
-        ingresos = Decimal(ingresos)
-        gastos = Decimal(gastos)
+        # Only movements of the requested currency, in their original amount.
+        ingresos, gastos = sum_income_expenses(self.db, usuario_id, moneda, fecha_desde, fecha_hasta)
         balance_neto = saldo_inicial + ingresos - gastos
 
         apartado_objetivos = ObjetivoAhorroRepository(self.db).get_total_apartado_disponible(

@@ -1,0 +1,46 @@
+import { describe, expect, it, vi } from 'vitest';
+
+const saved = vi.hoisted(() => []);
+vi.mock('jspdf', async (orig) => {
+  const { default: RealPdf } = await orig();
+  class RecordingPdf extends RealPdf {
+    constructor(...args) {
+      super(...args);
+      this.save = (name) => saved.push(name); // jsPDF assigns save per instance
+    }
+  }
+  return { default: RecordingPdf };
+});
+import { exportarBalancePdf, formatPdfMoney, pdfFileName } from './exportarBalancePdf';
+
+const resumen = {
+  moneda: 'USD', saldo_inicial: 100, total_ingresos: 50, total_gastos: 30, saldo_final: 120,
+  ingresos_por_categoria: [{ id: 's', nombre: 'Sueldo', total: 50, porcentaje: 100 }],
+  gastos_por_categoria: [{ id: 'c', nombre: 'Comida', total: 30, porcentaje: 100 }],
+  gastos_por_metodo_pago: [],
+  vencimientos: [{ id: 'v', nombre: 'Luz', monto: 10, fecha_vencimiento: '2026-11-10', estado: 'pagado' }],
+  aportes_objetivos: 0,
+  comparacion_mes_anterior: { mes: '2026-10', saldo_final: 100 },
+};
+const report = { mes: '2026-11', estado: 'cerrado' };
+
+describe('exportarBalancePdf', () => {
+  it('formats amounts with an ASCII sign the PDF font can render', () => {
+    expect(formatPdfMoney(-30, 'USD', { sign: true })).toBe('-USD 30,00');
+    expect(formatPdfMoney(50, 'USD', { sign: true })).toBe('+USD 50,00');
+    expect(pdfFileName('2026-11', 'USD')).toBe('balance-2026-11-USD.pdf');
+  });
+
+  it('writes the equation, breakdowns and due payments, and saves with the month and currency', () => {
+    const pdf = exportarBalancePdf({ report, resumen, generatedAt: new Date(2026, 11, 2) });
+
+    const content = pdf.output();
+    for (const fragment of [
+      'Noviembre 2026 - USD', 'Mes cerrado', 'USD 100,00', '+USD 50,00', '-USD 30,00', 'USD 120,00',
+      'Comida', 'Sin gastos este mes.', 'Luz', '10/11/2026', 'Pagado', 'Generado el 2/12/2026',
+    ]) {
+      expect(content).toContain(`(${fragment})`);
+    }
+    expect(saved).toEqual(['balance-2026-11-USD.pdf']);
+  });
+});

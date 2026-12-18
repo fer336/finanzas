@@ -1,0 +1,143 @@
+import jsPDF from 'jspdf';
+import { monthLabel, percentLabel } from './reportFormat';
+
+// Light print palette (DESIGN.md light theme). Helvetica in jsPDF only covers
+// WinAnsi, so amounts use an ASCII minus sign.
+const INK = [31, 31, 40];
+const MUTED = [96, 96, 110];
+const RULE = [210, 205, 195];
+const PRIMARY = [87, 69, 130];
+
+const PAGE = { width: 210, height: 297, margin: 18 };
+
+export function formatPdfMoney(amount, moneda, { sign = false } = {}) {
+  const value = Number(amount) || 0;
+  const body = Math.abs(value).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let prefix = value < 0 ? '-' : '';
+  if (sign) prefix = value < 0 ? '-' : '+';
+  return `${prefix}${moneda} ${body}`;
+}
+
+export function pdfFileName(mes, moneda) {
+  return `balance-${mes}-${moneda}.pdf`;
+}
+
+/**
+ * Builds the monthly balance PDF for one currency. Returns the jsPDF document;
+ * saves it unless `save` is false (tests).
+ */
+export function exportarBalancePdf({ report, resumen, generatedAt = new Date(), save = true }) {
+  const pdf = new jsPDF('p', 'mm', 'a4');
+  const { margin } = PAGE;
+  const right = PAGE.width - margin;
+  const money = (v, opts) => formatPdfMoney(v, resumen.moneda, opts);
+  let y = margin;
+
+  const ensureSpace = (needed) => {
+    if (y + needed > PAGE.height - margin - 10) {
+      pdf.addPage();
+      y = margin;
+    }
+  };
+  const text = (value, x, size, { bold = false, color = INK, align = 'left' } = {}) => {
+    pdf.setFont('helvetica', bold ? 'bold' : 'normal');
+    pdf.setFontSize(size);
+    pdf.setTextColor(...color);
+    pdf.text(String(value), x, y, { align });
+  };
+  const rule = (weight = 0.2) => {
+    pdf.setDrawColor(...RULE);
+    pdf.setLineWidth(weight);
+    pdf.line(margin, y, right, y);
+  };
+
+  // Header
+  text('Balance mensual', margin, 10, { color: MUTED });
+  text(report.estado === 'cerrado' ? 'Mes cerrado' : 'Mes abierto', right, 10, { color: MUTED, align: 'right' });
+  y += 9;
+  text(`${monthLabel(report.mes)} - ${resumen.moneda}`, margin, 20, { bold: true });
+  y += 4;
+  pdf.setDrawColor(...PRIMARY);
+  pdf.setLineWidth(0.6);
+  pdf.line(margin, y, right, y);
+  y += 10;
+
+  // Equation
+  const rows = [
+    ['Saldo inicial', money(resumen.saldo_inicial)],
+    ['+ Ingresos', money(resumen.total_ingresos, { sign: true })],
+    ['- Gastos', money(-resumen.total_gastos, { sign: true })],
+  ];
+  for (const [label, value] of rows) {
+    text(label, margin, 11, { color: MUTED });
+    text(value, right, 11, { align: 'right' });
+    y += 7;
+  }
+  rule(0.4);
+  y += 7;
+  text('= Saldo final', margin, 13, { bold: true });
+  text(money(resumen.saldo_final), right, 13, { bold: true, align: 'right' });
+  y += 6;
+  if (resumen.comparacion_mes_anterior) {
+    y += 2;
+    text(`Mes anterior: saldo final ${money(resumen.comparacion_mes_anterior.saldo_final)}`, margin, 9, { color: MUTED });
+    y += 4;
+  }
+  y += 8;
+
+  const table = (title, columns, items, emptyText) => {
+    ensureSpace(20);
+    text(title, margin, 12, { bold: true });
+    y += 6;
+    columns.forEach((c) => text(c.label, c.x, 8, { color: MUTED, align: c.align }));
+    y += 2;
+    rule();
+    y += 5;
+    if (!items.length) {
+      text(emptyText, margin, 9, { color: MUTED });
+      y += 6;
+    }
+    for (const item of items) {
+      ensureSpace(7);
+      columns.forEach((c) => text(c.value(item), c.x, 9.5, { align: c.align }));
+      y += 6;
+    }
+    y += 6;
+  };
+
+  const breakdown = [
+    { label: 'Concepto', x: margin, value: (r) => r.nombre },
+    { label: 'Monto', x: right - 22, align: 'right', value: (r) => money(r.total) },
+    { label: '%', x: right, align: 'right', value: (r) => percentLabel(r.porcentaje) },
+  ];
+  table('Ingresos por categoría', breakdown, resumen.ingresos_por_categoria || [], 'Sin ingresos este mes.');
+  table('Gastos por categoría', breakdown, resumen.gastos_por_categoria || [], 'Sin gastos este mes.');
+  table('Gastos por método de pago', breakdown, resumen.gastos_por_metodo_pago || [], 'Sin gastos este mes.');
+  table(
+    'Vencimientos del mes',
+    [
+      { label: 'Vencimiento', x: margin, value: (v) => v.nombre },
+      { label: 'Fecha', x: margin + 80, value: (v) => v.fecha_vencimiento.split('-').reverse().join('/') },
+      { label: 'Monto', x: right - 26, align: 'right', value: (v) => money(v.monto) },
+      { label: 'Estado', x: right, align: 'right', value: (v) => (v.estado === 'pagado' ? 'Pagado' : 'Pendiente') },
+    ],
+    resumen.vencimientos || [],
+    `Sin vencimientos en ${resumen.moneda} este mes.`,
+  );
+  if (resumen.aportes_objetivos > 0) {
+    ensureSpace(8);
+    text(`Aportado a objetivos: ${money(resumen.aportes_objetivos)} (incluido en gastos).`, margin, 9, { color: MUTED });
+  }
+
+  // Footer on every page
+  const pages = pdf.getNumberOfPages();
+  for (let page = 1; page <= pages; page += 1) {
+    pdf.setPage(page);
+    y = PAGE.height - 10;
+    text(`Generado el ${generatedAt.toLocaleDateString('es-AR')}`, margin, 8, { color: MUTED });
+    text(`Página ${page} de ${pages}`, right, 8, { color: MUTED, align: 'right' });
+  }
+
+  if (save) pdf.save(pdfFileName(report.mes, resumen.moneda));
+  return pdf;
+}

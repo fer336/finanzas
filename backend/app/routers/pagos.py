@@ -12,6 +12,7 @@ from app.database import get_db
 from app.repositories.pago_pendiente_repository_pg import PagoPendienteRepositoryPG
 from app.repositories.prestamo_repository import PrestamoRepository
 from app.repositories.transaccion_repository import TransaccionRepository
+from app.repositories.cierre_mensual_repository import CierreMensualRepository, MesCerradoError
 from app.core.dependencies import CurrentUser
 from pydantic import BaseModel
 
@@ -64,6 +65,10 @@ def registrar_pago(
     2. Create a transaction (expense) in the transactions table
     """
     try:
+        # Every movement of this payment is dated fecha_pago: reject closed months up front.
+        CierreMensualRepository(db).assert_fechas_abiertas(
+            current_user.id, [pago_data.fecha_pago or datetime.now().date()]
+        )
         transaccion_repo = TransaccionRepository(db)
         created_transactions = []
         
@@ -223,6 +228,9 @@ def registrar_pago(
             }
         }
         
+    except MesCerradoError:
+        db.rollback()
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error registrando pago: {str(e)}")
@@ -258,6 +266,16 @@ def deshacer_pago(
         # Si se solicitó eliminar transacciones
         if request.eliminar_transacciones:
             if request.transaccion_ids:
+                # Refuse the whole undo if any movement lies in a closed month.
+                fechas = []
+                for transaccion_id in request.transaccion_ids:
+                    try:
+                        t = transaccion_repo.get_by_id(UUID(transaccion_id))
+                    except ValueError:
+                        continue
+                    if t and str(t.get('usuario_id')) == str(current_user.id):
+                        fechas.append(t.get('fecha_transaccion'))
+                CierreMensualRepository(db).assert_fechas_abiertas(current_user.id, fechas)
                 for transaccion_id in request.transaccion_ids:
                     try:
                         transaccion_uuid = UUID(transaccion_id)
@@ -284,6 +302,9 @@ def deshacer_pago(
                     t for t in result['list']
                     if item_id in str(t.get('notas', ''))
                 ]
+                CierreMensualRepository(db).assert_fechas_abiertas(
+                    current_user.id, [t.get('fecha_transaccion') for t in transacciones_relacionadas]
+                )
                 
                 for transaccion in transacciones_relacionadas:
                     try:
@@ -340,6 +361,9 @@ def deshacer_pago(
             "total_transacciones_eliminadas": len(transacciones_eliminadas)
         }
         
+    except MesCerradoError:
+        db.rollback()
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error deshaciendo pago: {str(e)}")

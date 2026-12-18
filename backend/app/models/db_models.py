@@ -528,6 +528,38 @@ class MonedaUsuario(Base):
         }
 
 
+class CierreMensual(Base):
+    """
+    Frozen snapshot of a closed month for one currency.
+
+    The closing balance of a closed month is the opening balance of the next one,
+    and movements dated inside a closed month cannot be created, edited or deleted.
+    """
+
+    __tablename__ = "cierres_mensuales"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    usuario_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("usuarios.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    mes = Column(String(7), nullable=False)  # YYYY-MM
+    moneda = Column(String(10), nullable=False)
+    saldo_inicial = Column(Numeric(15, 2), nullable=False)
+    total_ingresos = Column(Numeric(15, 2), nullable=False)
+    total_gastos = Column(Numeric(15, 2), nullable=False)
+    saldo_final = Column(Numeric(15, 2), nullable=False)
+    detalle = Column(JSONB, nullable=False, default=dict)
+    cerrado_en = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("usuario_id", "mes", "moneda", name="uq_cierre_usuario_mes_moneda"),
+        Index("idx_cierres_usuario_mes", "usuario_id", "mes"),
+    )
+
+
 class BalanceInicial(Base):
     """
     Balance inicial de un mes específico para una moneda específica

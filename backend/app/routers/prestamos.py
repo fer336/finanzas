@@ -11,6 +11,7 @@ import logging
 from app.database import get_db
 from app.repositories.prestamo_repository import PrestamoRepository
 from app.repositories.transaccion_repository import TransaccionRepository
+from app.repositories.cierre_mensual_repository import CierreMensualRepository, MesCerradoError
 from app.core.dependencies import CurrentUser
 
 router = APIRouter()
@@ -100,6 +101,11 @@ def create_prestamo(
         # No permitir spoofear el usuario
         prestamo_data['usuario_id'] = current_user.id
 
+        # The loan creates an income movement: reject it up front if its month is closed.
+        CierreMensualRepository(db).assert_fechas_abiertas(
+            current_user.id, [prestamo_data.get('fecha_prestamo') or date.today()]
+        )
+
         logger.info(f"📝 Creating préstamo for user {current_user.id}")
         nuevo_prestamo = repo.create(prestamo_data)
 
@@ -125,6 +131,8 @@ def create_prestamo(
 
         return {**nuevo_prestamo, "transaccion_id": nueva_transaccion["id"]}
 
+    except MesCerradoError:
+        raise
     except HTTPException:
         raise
     except Exception as e:
@@ -180,9 +188,12 @@ def delete_prestamo(
         transaccion_repo = TransaccionRepository(db)
         result = transaccion_repo.get_all(usuario_id=current_user.id, tipo='ingreso', limit=1000)
         tag = f"[PRESTAMO_ID: {prestamo_id}]"
-        for t in result.get('list', []):
-            if tag in str(t.get('notas', '')):
-                transaccion_repo.delete(UUID(str(t['id'])))
+        relacionadas = [t for t in result.get('list', []) if tag in str(t.get('notas', ''))]
+        CierreMensualRepository(db).assert_fechas_abiertas(
+            current_user.id, [t.get('fecha_transaccion') for t in relacionadas]
+        )
+        for t in relacionadas:
+            transaccion_repo.delete(UUID(str(t['id'])))
 
         success = repo.delete(UUID(prestamo_id))
         if not success:
@@ -190,6 +201,8 @@ def delete_prestamo(
 
         return {"message": "Préstamo eliminado exitosamente", "id": prestamo_id}
 
+    except MesCerradoError:
+        raise
     except ValueError:
         raise HTTPException(status_code=400, detail="ID inválido")
     except HTTPException:

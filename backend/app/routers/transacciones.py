@@ -12,6 +12,7 @@ import uuid
 
 from app.database import get_db
 from app.repositories.transaccion_repository import TransaccionRepository
+from app.repositories.cierre_mensual_repository import CierreMensualRepository, MesCerradoError
 from app.repositories.objetivo_ahorro_repository import ObjetivoAhorroRepository
 from app.schemas.transacciones import TransaccionResponse, TransaccionCreate, TransaccionUpdate
 from app.core.dependencies import CurrentUser  # 👈 Agregar import
@@ -257,7 +258,9 @@ def create_transaction(
                 # No fallar la transacción si falla el aporte
         
         return nueva_transaccion
-        
+
+    except MesCerradoError:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error creando transacción: {str(e)}")
 
@@ -373,6 +376,8 @@ def update_transaction(
         
     except ValueError:
         raise HTTPException(status_code=400, detail="ID inválido")
+    except MesCerradoError:
+        raise
     except HTTPException:
         raise
     except Exception as e:
@@ -394,7 +399,12 @@ def delete_transaction(
         transaccion = repo.get_by_id(UUID(transaccion_id))
         if not transaccion or str(transaccion.get('usuario_id')) != str(current_user.id):
             raise HTTPException(status_code=404, detail="Transacción no encontrada")
-        
+
+        # Check before touching goal contributions so nothing is half-deleted.
+        CierreMensualRepository(db).assert_fechas_abiertas(
+            current_user.id, [transaccion.get('fecha_transaccion')]
+        )
+
         # 🎯 Si tenía objetivo, eliminar aporte asociado
         if transaccion.get('objetivo_id'):
             try:
@@ -416,6 +426,8 @@ def delete_transaction(
         
         return {"message": "Transacción eliminada exitosamente", "id": transaccion_id}
         
+    except MesCerradoError:
+        raise
     except ValueError:
         raise HTTPException(status_code=400, detail="ID inválido")
     except HTTPException:

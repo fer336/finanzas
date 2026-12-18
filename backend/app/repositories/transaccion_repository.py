@@ -79,8 +79,16 @@ class TransaccionRepository:
         
         return self._to_dict(transaccion) if transaccion else None
     
+    def _assert_open_months(self, usuario_id, *fechas) -> None:
+        # Imported lazily: the monthly-close module depends on report repositories.
+        from app.repositories.cierre_mensual_repository import CierreMensualRepository
+
+        if usuario_id is not None:
+            CierreMensualRepository(self.db).assert_fechas_abiertas(usuario_id, fechas)
+
     def create(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        """Create new transaction"""
+        """Create new transaction (rejected inside a closed month)"""
+        self._assert_open_months(data.get("usuario_id"), data.get("fecha_transaccion") or date.today())
         transaccion = Transaccion(**data)
         self.db.add(transaccion)
         self.db.commit()
@@ -95,7 +103,12 @@ class TransaccionRepository:
         
         if not transaccion:
             return None
-        
+
+        # Neither the current nor the new date may fall inside a closed month.
+        self._assert_open_months(
+            transaccion.usuario_id, transaccion.fecha_transaccion, data.get("fecha_transaccion")
+        )
+
         # Update fields
         for key, value in data.items():
             if hasattr(transaccion, key) and value is not None:
@@ -114,7 +127,8 @@ class TransaccionRepository:
         
         if not transaccion:
             return False
-        
+
+        self._assert_open_months(transaccion.usuario_id, transaccion.fecha_transaccion)
         self.db.delete(transaccion)
         self.db.commit()
         

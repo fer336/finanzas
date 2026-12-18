@@ -24,6 +24,7 @@ from app.repositories.movimientos_mensuales import (
     currency_filter,
     month_range,
     previous_month,
+    resolve_anchor,
     sum_income_expenses,
 )
 
@@ -46,29 +47,18 @@ class ReporteMensualRepository:
     def calcular_saldo_inicial(self, usuario_id: UUID, mes: str, moneda: str) -> Decimal:
         """Opening balance of a month.
 
-        Uses the most recent configured opening balance (BalanceInicial) with
-        mes <= target and carries forward every movement between that month and
-        the end of the previous month. Without any configured balance it starts at 0
-        from the first movement, matching calcular_balance_neto.
+        Starts from the closest known balance (configured opening balance or the
+        closing balance of a closed month, see resolve_anchor) and carries forward
+        every movement up to the end of the previous month. Without any known
+        balance it starts at 0 from the first movement, like calcular_balance_neto.
         """
-        ancla = (
-            self.db.query(BalanceInicial)
-            .filter(
-                BalanceInicial.usuario_id == usuario_id,
-                func.upper(BalanceInicial.moneda) == moneda.upper(),
-                BalanceInicial.mes <= mes,
-            )
-            .order_by(BalanceInicial.mes.desc())
-            .first()
-        )
-        if ancla and ancla.mes == mes:
-            return Decimal(ancla.monto)
-
+        monto, desde_mes = resolve_anchor(self.db, usuario_id, mes, moneda)
+        if desde_mes == mes:
+            return monto
         _, fin_mes_anterior = month_range(previous_month(mes))
-        desde = month_range(ancla.mes)[0] if ancla else None
+        desde = month_range(desde_mes)[0] if desde_mes else None
         ingresos, gastos = sum_income_expenses(self.db, usuario_id, moneda, desde, fin_mes_anterior)
-        base = Decimal(ancla.monto) if ancla else Decimal("0")
-        return base + ingresos - gastos
+        return monto + ingresos - gastos
 
     # ------------------------------------------------------------------
     # Monthly summary

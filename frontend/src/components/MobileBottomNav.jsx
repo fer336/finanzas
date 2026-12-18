@@ -9,6 +9,7 @@ import {
   TrendingUp,
   Settings,
   Upload,
+  BarChart3,
   LogOut,
   Sun,
   Moon,
@@ -43,6 +44,7 @@ const MobileBottomNav = ({
 
   const menuItems = [
     { id: 'objetivos-full', icon: Target, label: 'Objetivos' },
+    { id: 'reportes', icon: BarChart3, label: 'Reportes' },
     { id: 'inversiones', icon: TrendingUp, label: 'Inversiones' },
     { id: 'ajustes', icon: Settings, label: 'Ajustes' },
     { id: 'bulk-upload', icon: Upload, label: 'Carga Masiva' },

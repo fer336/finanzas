@@ -1366,10 +1366,7 @@ const ModernMissionControl = ({ onNavigate, initialView = 'dashboard' }) => {
 
       case 'reportes':
         return (
-          <ModernReportesView
-            onGenerateReport={(tipo, periodo) => console.log('Generar:', tipo, periodo)}
-            onExportPDF={() => console.log('Export PDF')}
-          />
+          <ModernReportesView onAddMovement={handleNewTransaction} />
         );
 
       case 'ajustes':

@@ -1,0 +1,143 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import MonthlyReportView from './MonthlyReportView';
+import { AmountVisibilityProvider, useAmountVisibility } from '../../../contexts/AmountVisibilityContext';
+
+function PrivacyControl() {
+  const { toggleAmountVisibility } = useAmountVisibility();
+  return <button onClick={toggleAmountVisibility}>Privacidad</button>;
+}
+
+vi.mock('recharts', async (orig) => {
+  const actual = await orig();
+  return { ...actual, ResponsiveContainer: ({ children }) => <div style={{ width: 600, height: 260 }}>{children}</div> };
+});
+
+const resumen = (over = {}) => ({
+  moneda: 'ARS', saldo_inicial: 1000, total_ingresos: 500, total_gastos: 300, saldo_final: 1200,
+  cantidad_movimientos: 3,
+  ingresos_por_categoria: [{ id: 's', nombre: 'Sueldo', color: '#4e913f', total: 500, porcentaje: 100 }],
+  gastos_por_categoria: [{ id: 'c', nombre: 'Comida', color: '#e9444f', total: 300, porcentaje: 100 }],
+  gastos_por_metodo_pago: [{ id: 'e', nombre: 'Efectivo', color: null, total: 300, porcentaje: 100 }],
+  aportes_objetivos: 0,
+  vencimientos: [{ id: 'v', nombre: 'Luz', monto: 80, fecha_vencimiento: '2026-11-10', estado: 'pendiente', fecha_pago: null }],
+  total_vencimientos_pendientes: 80,
+  comparacion_mes_anterior: { mes: '2026-10', total_ingresos: 400, total_gastos: 350, saldo_final: 1000 },
+  ...over,
+});
+
+const report = (over = {}) => ({
+  mes: '2026-11', estado: 'abierto', cerrado_en: null, puede_cerrar: true, motivo_no_cerrable: null,
+  puede_reabrir: false, monedas: [resumen(), resumen({ moneda: 'USD', saldo_inicial: 10, total_ingresos: 0, total_gastos: 0, saldo_final: 10 })],
+  ...over,
+});
+
+function setup(props = {}) {
+  const handlers = {
+    onChangeMonth: vi.fn(), onChangeCurrency: vi.fn(), onCloseMonth: vi.fn(), onReopenMonth: vi.fn(),
+    onExportPdf: vi.fn(), onRetry: vi.fn(), onAddMovement: vi.fn(),
+  };
+  render(
+    <AmountVisibilityProvider>
+      <PrivacyControl />
+      <MonthlyReportView
+        mes="2026-11" moneda="ARS" report={report()} evolution={{ moneda: 'ARS', meses: [] }}
+        status="success" isMobile={false} {...handlers} {...props}
+      />
+    </AmountVisibilityProvider>,
+  );
+  return handlers;
+}
+
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe('MonthlyReportView', () => {
+  it('shows the balance equation of the selected currency', () => {
+    setup();
+    const eq = screen.getByRole('group', { name: 'Balance de Noviembre 2026 en ARS' });
+    expect(within(eq).getByText('ARS 1.000,00')).toBeInTheDocument();
+    expect(within(eq).getByText('+ARS 500,00')).toBeInTheDocument();
+    expect(within(eq).getByText('−ARS 300,00')).toBeInTheDocument();
+    expect(within(eq).getByText('ARS 1.200,00')).toBeInTheDocument();
+    expect(screen.getByText(/Mes anterior: saldo final ARS 1\.000,00/)).toBeInTheDocument();
+  });
+
+  it('switches currency through tabs', () => {
+    const h = setup();
+    fireEvent.click(screen.getByRole('tab', { name: 'USD' }));
+    expect(h.onChangeCurrency).toHaveBeenCalledWith('USD');
+  });
+
+  it('navigates months', () => {
+    const h = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Mes anterior' }));
+    expect(h.onChangeMonth).toHaveBeenCalledWith('2026-10');
+  });
+
+  it('asks for inline confirmation before closing the month', () => {
+    const h = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar mes' }));
+    const panel = screen.getByRole('region', { name: 'Confirmar cierre de Noviembre 2026' });
+    expect(within(panel).getByText(/ARS 1\.200,00/)).toBeInTheDocument();
+    expect(within(panel).getAllByText(/Diciembre 2026/)).toHaveLength(2); // one line per currency
+    fireEvent.click(within(panel).getByRole('button', { name: 'Confirmar cierre' }));
+    expect(h.onCloseMonth).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains why a month cannot be closed', () => {
+    setup({ report: report({ puede_cerrar: false, motivo_no_cerrable: 'Solo podés cerrar meses que ya terminaron.' }) });
+    expect(screen.getByRole('button', { name: 'Cerrar mes' })).toBeDisabled();
+    expect(screen.getByText('Solo podés cerrar meses que ya terminaron.')).toBeInTheDocument();
+  });
+
+  it('marks a closed month with text, not only color, and offers reopening', () => {
+    const h = setup({ report: report({ estado: 'cerrado', cerrado_en: '2026-12-02T10:00:00', puede_cerrar: false, puede_reabrir: true }) });
+    expect(screen.getByText('Mes cerrado')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cerrar mes' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reabrir mes' }));
+    expect(h.onReopenMonth).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the server error of a failed action inline', () => {
+    setup({ actionError: 'Primero cerrá 2026-10: los meses se cierran en orden.' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Primero cerrá 2026-10: los meses se cierran en orden.');
+  });
+
+  it('renders the empty month state', () => {
+    const h = setup({ report: report({ monedas: [resumen({ cantidad_movimientos: 0, saldo_inicial: 0, total_ingresos: 0, total_gastos: 0, saldo_final: 0, gastos_por_categoria: [], ingresos_por_categoria: [], gastos_por_metodo_pago: [], vencimientos: [] })] }) });
+    expect(screen.getByText('No hay movimientos en noviembre. Cargá tu primer movimiento o elegí otro mes.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar movimiento' }));
+    expect(h.onAddMovement).toHaveBeenCalled();
+  });
+
+  it('renders loading and error states', () => {
+    setup({ status: 'loading', report: null });
+    expect(screen.getByLabelText('Cargando reporte')).toBeInTheDocument();
+    cleanup();
+    const h = setup({ status: 'error', report: null, error: 'Sin conexión' });
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(h.onRetry).toHaveBeenCalled();
+  });
+
+  it('lists category breakdowns and due payments with state text', () => {
+    setup();
+    expect(screen.getByRole('table', { name: 'Gastos por categoría' })).toHaveTextContent('Comida');
+    expect(screen.getByRole('table', { name: 'Gastos por método de pago' })).toHaveTextContent('Efectivo');
+    expect(screen.getByRole('table', { name: 'Vencimientos del mes' })).toHaveTextContent('Pendiente');
+  });
+
+  it('exports the PDF', () => {
+    const h = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar PDF' }));
+    expect(h.onExportPdf).toHaveBeenCalled();
+  });
+
+  it('hides amounts when privacy mode is on', () => {
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Privacidad' }));
+    const eq = screen.getByRole('group', { name: 'Balance de Noviembre 2026 en ARS' });
+    expect(eq).not.toHaveTextContent('1.200');
+    expect(within(eq).getAllByText(/\*\*\*\*/).length).toBeGreaterThan(0);
+  });
+});

@@ -7,6 +7,7 @@ import Calendar from 'reicon-react/icons/Calendar';
 import Target from 'reicon-react/icons/Target';
 import TrendUp2 from 'reicon-react/icons/TrendUp2';
 import Settings from 'reicon-react/icons/Settings';
+import Chart2 from 'reicon-react/icons/Chart2';
 
 /**
  * ModernTopNav — barra de navegación superior del tema "Kanagawa".
@@ -42,6 +43,13 @@ const NAV_ITEMS = [
     view: 'objetivos-full',
     matches: ['objetivos-full'],
     Icon: Target,
+  },
+  {
+    id: 'reportes',
+    label: 'Reportes',
+    view: 'reportes',
+    matches: ['reportes'],
+    Icon: Chart2,
   },
   {
     id: 'inversiones',

@@ -132,3 +132,28 @@ def test_opening_balance_of_closed_month_returns_409(client, db, usuario):
     assert resp.json()["detail"] == (
         "El saldo inicial de este mes depende de un mes cerrado. Reabrí el mes para modificarlo."
     )
+
+
+# Verifier blocker B1: any date format Postgres accepts must hit the guard.
+@pytest.mark.parametrize("fecha", ["2026/11/20", "20261120", "11/20/2026", " 2026-11-20"])
+def test_non_iso_dates_in_closed_month_return_409(client, db, usuario, fecha):
+    close(db, usuario)
+
+    resp = client.post("/api/v1/transacciones/", json={
+        "tipo": "gasto", "monto": -50, "moneda": "ARS", "fecha_transaccion": fecha,
+    })
+
+    assert_409(resp)
+    assert count_tx(db, usuario) == 0
+
+
+def test_register_payment_with_non_iso_date_in_closed_month_returns_409(client, db, usuario):
+    close(db, usuario)
+
+    resp = client.post("/api/v1/pagos/registrar", json={
+        "item_id": str(uuid4()), "item_type": "pending_payment", "monto": 100,
+        "fecha_pago": "11/28/2026", "metodo_pago_id": str(uuid4()), "categoria_id": str(uuid4()),
+    })
+
+    assert_409(resp)
+    assert count_tx(db, usuario) == 0

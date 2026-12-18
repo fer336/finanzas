@@ -323,3 +323,38 @@ def test_opening_balance_of_closed_or_following_month_is_locked(db, usuario):
         with pytest.raises(MesCerradoError, match="depende de un mes cerrado"):
             repo.upsert(usuario.id, BalanceInicialCreate(mes=mes, moneda="ARS", monto=5))
     assert repo.upsert(usuario.id, BalanceInicialCreate(mes="2026-12", moneda="ARS", monto=5))
+
+
+# Verifier blocker B2: closing locks history and carries every currency with history.
+def test_close_includes_currency_with_only_earlier_movements(db, usuario):
+    add_tx(db, usuario, "ingreso", 100, date(2026, 9, 5), moneda="USD", monto_ars=120000)
+    add_tx(db, usuario, "ingreso", 10, date(2026, 10, 5))
+
+    snaps = CierreMensualRepository(db).cerrar(usuario.id, "2026-10", hoy=HOY)
+
+    assert sorted(s["moneda"] for s in snaps) == ["ARS", "USD"]
+    usd = CierreMensualRepository(db).get_snapshot(usuario.id, "2026-10", "USD")
+    assert usd["saldo_final"] == Decimal("100")
+
+
+def test_months_before_a_closed_month_are_locked(db, usuario):
+    earlier = add_tx(db, usuario, "ingreso", 100, date(2026, 9, 5), moneda="USD", monto_ars=120000)
+    add_tx(db, usuario, "ingreso", 10, date(2026, 10, 5))
+    CierreMensualRepository(db).cerrar(usuario.id, "2026-10", hoy=HOY)
+    repo = TransaccionRepository(db)
+
+    with pytest.raises(MesCerradoError, match="Este mes está cerrado. Reabrilo para modificar movimientos."):
+        repo.update(earlier.id, {"monto": 40})
+    with pytest.raises(MesCerradoError):
+        repo.create({"usuario_id": usuario.id, "tipo": "gasto", "monto": -1, "monto_ars": -1,
+                     "moneda": "ARS", "fecha_transaccion": date(2025, 1, 1)})
+    assert CierreMensualRepository(db).get_snapshot(usuario.id, "2026-10", "USD")["saldo_final"] == Decimal("100")
+
+
+def test_opening_balance_before_a_closed_month_is_locked(db, usuario):
+    from app.schemas.balance_inicial import BalanceInicialCreate
+
+    CierreMensualRepository(db).cerrar(usuario.id, "2026-10", hoy=HOY)
+
+    with pytest.raises(MesCerradoError, match="depende de un mes cerrado"):
+        BalanceInicialRepository(db).upsert(usuario.id, BalanceInicialCreate(mes="2026-08", moneda="ARS", monto=5))

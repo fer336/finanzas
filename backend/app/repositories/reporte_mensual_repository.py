@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.models.db_models import (
     BalanceInicial,
+    CierreMensual,
     Categoria,
     MetodoPago,
     PagoPendiente,
@@ -101,15 +102,16 @@ class ReporteMensualRepository:
         }
 
     def monedas_del_mes(self, usuario_id: UUID, mes: str) -> List[str]:
-        """Currencies with movements in the month or a configured opening balance up to it."""
-        desde, hasta = month_range(mes)
+        """Currencies with any history up to the end of the month.
+
+        Movements on or before the month end, configured opening balances up to it,
+        or closes before it: a currency whose last movement is months old still has
+        a balance that must be reported and carried forward.
+        """
+        _, hasta = month_range(mes)
         de_movimientos = (
             self.db.query(func.upper(func.coalesce(Transaccion.moneda, DEFAULT_CURRENCY)))
-            .filter(
-                Transaccion.usuario_id == usuario_id,
-                Transaccion.fecha_transaccion >= desde,
-                Transaccion.fecha_transaccion <= hasta,
-            )
+            .filter(Transaccion.usuario_id == usuario_id, Transaccion.fecha_transaccion <= hasta)
             .distinct()
             .all()
         )
@@ -119,7 +121,13 @@ class ReporteMensualRepository:
             .distinct()
             .all()
         )
-        return sorted({row[0] for row in de_movimientos} | {row[0] for row in de_balances})
+        de_cierres = (
+            self.db.query(func.upper(CierreMensual.moneda))
+            .filter(CierreMensual.usuario_id == usuario_id, CierreMensual.mes < mes)
+            .distinct()
+            .all()
+        )
+        return sorted({row[0] for rows in (de_movimientos, de_balances, de_cierres) for row in rows})
 
     # ------------------------------------------------------------------
     # Helpers

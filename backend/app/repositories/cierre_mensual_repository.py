@@ -8,15 +8,18 @@ Closing a month stores a frozen snapshot per currency. While a month is closed:
   (see movimientos_mensuales.resolve_anchor), so opening balances of the closed
   month and of the month right after it cannot be edited by hand.
 """
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Iterable, List, Optional, Union
 from uuid import UUID
 
+from sqlalchemy import Date, cast, literal, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.models.db_models import CierreMensual
-from app.repositories.movimientos_mensuales import DEFAULT_CURRENCY, previous_month
+from app.repositories.movimientos_mensuales import DEFAULT_CURRENCY, next_month, previous_month
 from app.repositories.reporte_mensual_repository import ReporteMensualRepository
 
 MES_CERRADO_MSG = "Este mes está cerrado. Reabrilo para modificar movimientos."
@@ -44,14 +47,35 @@ class CierreMensualError(Exception):
         self.message = message
 
 
-def _to_month(value: DateLike) -> Optional[str]:
-    if value is None or value == "":
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+def _to_date(db: Session, value: DateLike) -> Optional[date]:
+    """Interpret a date the way PostgreSQL will store it.
+
+    ISO strings are parsed directly; any other text is cast by the database itself
+    (inside a savepoint so a bad value does not abort the transaction), so every
+    format the database accepts is also seen by the closed-month guard.
+    """
+    if value is None:
         return None
     if isinstance(value, datetime):
-        return value.strftime("%Y-%m")
+        return value.date()
     if isinstance(value, date):
-        return value.strftime("%Y-%m")
-    return str(value)[:7]
+        return value
+    text_value = str(value).strip()
+    if not text_value:
+        return None
+    if _ISO_DATE.match(text_value):
+        try:
+            return date.fromisoformat(text_value[:10])
+        except ValueError:
+            pass
+    try:
+        with db.begin_nested():
+            return db.execute(select(cast(literal(text_value), Date))).scalar()
+    except DBAPIError:
+        return None  # the write itself will reject an invalid date
 
 
 # Snapshot (de)serialization: money is stored as strings to keep exact decimals.
@@ -130,25 +154,29 @@ class CierreMensualRepository:
     # ------------------------------------------------------------------
     # Guards
     # ------------------------------------------------------------------
+    def ultimo_mes_cerrado(self, usuario_id: UUID) -> Optional[str]:
+        cerrados = self.meses_cerrados(usuario_id)
+        return cerrados[-1] if cerrados else None
+
     def assert_fechas_abiertas(self, usuario_id: UUID, fechas: Iterable[DateLike]) -> None:
-        """Raise MesCerradoError if any date falls inside a closed month."""
-        meses = {m for m in (_to_month(f) for f in fechas) if m}
-        if not meses:
+        """Raise MesCerradoError if any date falls in a closed month or before one.
+
+        Months before the latest closed month feed its opening balance, so they are
+        locked too: the past of a closed month cannot change.
+        """
+        ultimo = self.ultimo_mes_cerrado(usuario_id)
+        if ultimo is None:
             return
-        cerrado = (
-            self.db.query(CierreMensual.mes)
-            .filter(CierreMensual.usuario_id == usuario_id, CierreMensual.mes.in_(meses))
-            .order_by(CierreMensual.mes)
-            .first()
-        )
-        if cerrado:
-            raise MesCerradoError(cerrado[0])
+        for valor in fechas:
+            fecha = _to_date(self.db, valor)
+            if fecha is not None and fecha.strftime("%Y-%m") <= ultimo:
+                raise MesCerradoError(fecha.strftime("%Y-%m"))
 
     def assert_saldo_inicial_editable(self, usuario_id: UUID, mes: str) -> None:
-        """Opening balances of a closed month, or of the month after one, are derived."""
-        for candidato in (mes, previous_month(mes)):
-            if self.esta_cerrado(usuario_id, candidato):
-                raise MesCerradoError(candidato, SALDO_INICIAL_CERRADO_MSG)
+        """Opening balances up to the month after the latest close are derived from it."""
+        ultimo = self.ultimo_mes_cerrado(usuario_id)
+        if ultimo is not None and mes <= next_month(ultimo):
+            raise MesCerradoError(mes, SALDO_INICIAL_CERRADO_MSG)
 
     # ------------------------------------------------------------------
     # Close / reopen

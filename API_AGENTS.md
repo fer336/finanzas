@@ -38,6 +38,7 @@ La API key (`fk_live_...`) se genera desde la web: Ajustes → General → "Acce
 - **Comprobantes/facturas** se suben aparte a `POST /files/upload` (MinIO), que devuelve una URL — esa URL es la que va en el campo `archivo_adjunto`/`comprobante` de la transacción, no el archivo binario directo.
 - **Gasto fijo/recurrente (luz, alquiler, streaming)**: no hay un flag de recurrencia en `transacciones`. El patrón es crear la transacción normal (`POST /transacciones/`, `tipo: "gasto"`) para lo que ya se pagó, y por separado un `POST /pagos-pendientes/` con `recurrente: true`, `frecuencia_recurrencia: "semanal" | "mensual" | "anual"` y `fechavencimiento` seteada al próximo período — eso es lo que hace aparecer el próximo vencimiento en Vencimientos.
 - **Préstamo recibido**: `POST /prestamos/` crea el préstamo Y automáticamente una transacción `tipo: "ingreso"` por `monto_prestado` (recibir un préstamo es plata que entra) — no hace falta crearla vos aparte. La respuesta incluye `transaccion_id`. Al hacer `DELETE /prestamos/{id}` esa transacción se borra también.
+- **Meses cerrados**: `POST /reportes/mensual/{YYYY-MM}/cerrar` congela el balance del mes por moneda, y su saldo final pasa a ser el saldo inicial del mes siguiente. Mientras el mes está cerrado, crear, editar o borrar movimientos con fecha en ese mes (incluye `/pagos/registrar`, `/pagos/deshacer`, `/prestamos`, cargas masivas) y tocar el saldo inicial de ese mes o del siguiente responde **409** con `detail` explicando el motivo. Solo se cierran meses terminados, en orden, y solo se puede reabrir el último cerrado (`POST /reportes/mensual/{YYYY-MM}/reabrir`).
 
 ## Endpoints principales
 
@@ -52,6 +53,7 @@ La API key (`fk_live_...`) se genera desde la web: Ajustes → General → "Acce
 | Presupuestos | `/presupuestos` |
 | Monedas del usuario | `/monedas-usuario` |
 | Balance neto | `/balance-inicial` *(`GET /neto` para el cálculo)* |
+| Reporte mensual | `/reportes/mensual?mes=YYYY-MM`, `/reportes/evolucion?hasta=YYYY-MM&meses=12&moneda=ARS`, `POST /reportes/mensual/{mes}/cerrar`, `POST /reportes/mensual/{mes}/reabrir` |
 | Registrar/deshacer pago | `/pagos/registrar`, `/pagos/deshacer/{id}` |
 | Subir archivo (MinIO) | `/files/upload` |
 

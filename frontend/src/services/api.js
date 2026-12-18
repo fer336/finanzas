@@ -674,6 +674,29 @@ const balanceInicialApi = {
 };
 
 // ═══════════════════════════════════════════════════════════════
+// 📊 REPORTE MENSUAL (balance por moneda, evolución, cierre de mes)
+// ═══════════════════════════════════════════════════════════════
+const reportesMensualesApi = {
+  // Balance de cada moneda del mes (snapshot si el mes está cerrado)
+  async getMensual(mes) {
+    return await apiRequest('/reportes/mensual', { params: { mes } });
+  },
+
+  // Ingresos, gastos y saldo final de los últimos `meses` meses hasta `hasta`
+  async getEvolucion(hasta, moneda = 'ARS', meses = 12) {
+    return await apiRequest('/reportes/evolucion', { params: { hasta, moneda, meses } });
+  },
+
+  async cerrar(mes) {
+    return await apiRequest(`/reportes/mensual/${mes}/cerrar`, { method: 'POST' });
+  },
+
+  async reabrir(mes) {
+    return await apiRequest(`/reportes/mensual/${mes}/reabrir`, { method: 'POST' });
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════
 // 📤 EXPORTAR TODOS LOS SERVICIOS
 // ═══════════════════════════════════════════════════════════════
 const apiServices = {
@@ -688,7 +711,8 @@ const apiServices = {
   objetivosApi,
   monedasApi,
   apiKeysApi,
-  balanceInicialApi
+  balanceInicialApi,
+  reportesMensualesApi
 };
 
 debugLog('✅ API Services initialized with FastAPI backend');

@@ -181,20 +181,34 @@ class CierreMensualRepository:
     # ------------------------------------------------------------------
     # Close / reopen
     # ------------------------------------------------------------------
-    def cerrar(self, usuario_id: UUID, mes: str, hoy: Optional[date] = None) -> List[dict]:
+    def motivo_no_cerrable(self, usuario_id: UUID, mes: str, hoy: Optional[date] = None) -> Optional[str]:
+        """Why a month cannot be closed now, or None when it can."""
         hoy = hoy or date.today()
         if mes >= hoy.strftime("%Y-%m"):
-            raise CierreMensualError("Solo podés cerrar meses que ya terminaron.")
-        if self.esta_cerrado(usuario_id, mes):
-            raise CierreMensualError("Este mes ya está cerrado.")
+            return "Solo podés cerrar meses que ya terminaron."
         cerrados = self.meses_cerrados(usuario_id)
+        if mes in cerrados:
+            return "Este mes ya está cerrado."
         if cerrados:
             if mes < cerrados[-1]:
-                raise CierreMensualError("Ya hay un mes posterior cerrado. Reabrilo primero.")
+                return "Ya hay un mes posterior cerrado. Reabrilo primero."
             if previous_month(mes) not in cerrados:
-                raise CierreMensualError(
-                    f"Primero cerrá {previous_month(mes)}: los meses se cierran en orden."
-                )
+                return f"Primero cerrá {previous_month(mes)}: los meses se cierran en orden."
+        return None
+
+    def motivo_no_reabrible(self, usuario_id: UUID, mes: str) -> Optional[str]:
+        """Why a month cannot be reopened, or None when it can."""
+        cerrados = self.meses_cerrados(usuario_id)
+        if mes not in cerrados:
+            return "Este mes no está cerrado."
+        if mes != cerrados[-1]:
+            return f"Solo podés reabrir el último mes cerrado ({cerrados[-1]})."
+        return None
+
+    def cerrar(self, usuario_id: UUID, mes: str, hoy: Optional[date] = None) -> List[dict]:
+        motivo = self.motivo_no_cerrable(usuario_id, mes, hoy)
+        if motivo:
+            raise CierreMensualError(motivo)
 
         reporte = ReporteMensualRepository(self.db)
         monedas = reporte.monedas_del_mes(usuario_id, mes) or [DEFAULT_CURRENCY]
@@ -219,13 +233,9 @@ class CierreMensualRepository:
         return snapshots
 
     def reabrir(self, usuario_id: UUID, mes: str) -> None:
-        cerrados = self.meses_cerrados(usuario_id)
-        if mes not in cerrados:
-            raise CierreMensualError("Este mes no está cerrado.")
-        if mes != cerrados[-1]:
-            raise CierreMensualError(
-                f"Solo podés reabrir el último mes cerrado ({cerrados[-1]})."
-            )
+        motivo = self.motivo_no_reabrible(usuario_id, mes)
+        if motivo:
+            raise CierreMensualError(motivo)
         self.db.query(CierreMensual).filter(
             CierreMensual.usuario_id == usuario_id, CierreMensual.mes == mes
         ).delete(synchronize_session=False)

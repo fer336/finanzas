@@ -1,5 +1,5 @@
 import jsPDF from 'jspdf';
-import { monthLabel, percentLabel } from './reportFormat';
+import { monthLabel, monthName, monthResult, percentLabel, savingsRate } from './reportFormat';
 
 // Light print palette (DESIGN.md light theme). Helvetica in jsPDF only covers
 // WinAnsi, so amounts use an ASCII minus sign.
@@ -62,11 +62,10 @@ export function exportarBalancePdf({ report, resumen, generatedAt = new Date(), 
   pdf.line(margin, y, right, y);
   y += 10;
 
-  // Equation
+  // Month result first: what came in, what went out and what was left.
   const rows = [
-    ['Saldo inicial', money(resumen.saldo_inicial)],
-    ['+ Ingresos', money(resumen.total_ingresos, { sign: true })],
-    ['- Gastos', money(-resumen.total_gastos, { sign: true })],
+    ['Ingresos', money(resumen.total_ingresos, { sign: true })],
+    ['Gastos', money(-resumen.total_gastos, { sign: true })],
   ];
   for (const [label, value] of rows) {
     text(label, margin, 11, { color: MUTED });
@@ -75,13 +74,29 @@ export function exportarBalancePdf({ report, resumen, generatedAt = new Date(), 
   }
   rule(0.4);
   y += 7;
-  text('= Saldo final', margin, 13, { bold: true });
-  text(money(resumen.saldo_final), right, 13, { bold: true, align: 'right' });
+  text('Resultado del mes', margin, 13, { bold: true });
+  text(money(monthResult(resumen), { sign: true }), right, 13, { bold: true, align: 'right' });
   y += 6;
-  if (resumen.comparacion_mes_anterior) {
-    y += 2;
-    text(`Mes anterior: saldo final ${money(resumen.comparacion_mes_anterior.saldo_final)}`, margin, 9, { color: MUTED });
-    y += 4;
+  const tasa = savingsRate(resumen);
+  if (tasa !== null && tasa !== undefined) {
+    text(`Ahorro: ${percentLabel(tasa)} de los ingresos`, margin, 9, { color: MUTED });
+    y += 5;
+  }
+  const previo = resumen.comparacion_mes_anterior;
+  if (previo) {
+    const nombre = monthName(previo.mes);
+    text(`${nombre.charAt(0).toUpperCase()}${nombre.slice(1)}: ${money(monthResult(previo), { sign: true })}`, margin, 9, { color: MUTED });
+    y += 5;
+  }
+  y += 5;
+
+  // Accumulated balance, secondary.
+  text('Saldo acumulado', margin, 10, { bold: true });
+  y += 6;
+  for (const [label, value] of [['Al empezar el mes', resumen.saldo_inicial], ['Al terminar el mes', resumen.saldo_final]]) {
+    text(label, margin, 9, { color: MUTED });
+    text(money(value), right, 9, { align: 'right' });
+    y += 5;
   }
   y += 8;
 

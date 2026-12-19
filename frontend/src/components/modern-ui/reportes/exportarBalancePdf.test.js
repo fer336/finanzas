@@ -15,12 +15,13 @@ import { exportarBalancePdf, formatPdfMoney, pdfFileName } from './exportarBalan
 
 const resumen = {
   moneda: 'USD', saldo_inicial: 100, total_ingresos: 50, total_gastos: 30, saldo_final: 120,
+  resultado_mes: 20, tasa_ahorro: 40,
   ingresos_por_categoria: [{ id: 's', nombre: 'Sueldo', total: 50, porcentaje: 100 }],
   gastos_por_categoria: [{ id: 'c', nombre: 'Comida', total: 30, porcentaje: 100 }],
   gastos_por_metodo_pago: [],
   vencimientos: [{ id: 'v', nombre: 'Luz', monto: 10, fecha_vencimiento: '2026-11-10', estado: 'pagado' }],
   aportes_objetivos: 0,
-  comparacion_mes_anterior: { mes: '2026-10', saldo_final: 100 },
+  comparacion_mes_anterior: { mes: '2026-10', total_ingresos: 40, total_gastos: 50, saldo_final: 100, resultado_mes: -10, tasa_ahorro: -25 },
 };
 const report = { mes: '2026-11', estado: 'cerrado' };
 
@@ -31,7 +32,16 @@ describe('exportarBalancePdf', () => {
     expect(pdfFileName('2026-11', 'USD')).toBe('balance-2026-11-USD.pdf');
   });
 
-  it('writes the equation, breakdowns and due payments, and saves with the month and currency', () => {
+  it('leads with the month result and keeps the accumulated balance secondary', () => {
+    const content = exportarBalancePdf({ report, resumen, save: false }).output();
+
+    for (const fragment of ['Resultado del mes', '+USD 20,00', 'Ahorro: 40% de los ingresos', 'Octubre: -USD 10,00', 'Saldo acumulado']) {
+      expect(content).toContain(`(${fragment})`);
+    }
+    expect(content.indexOf('(Resultado del mes)')).toBeLessThan(content.indexOf('(Saldo acumulado)'));
+  });
+
+  it('writes the result, breakdowns and due payments, and saves with the month and currency', () => {
     const pdf = exportarBalancePdf({ report, resumen, generatedAt: new Date(2026, 11, 2) });
 
     const content = pdf.output();

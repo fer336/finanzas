@@ -16,20 +16,22 @@ vi.mock('recharts', async (orig) => {
 
 const resumen = (over = {}) => ({
   moneda: 'ARS', saldo_inicial: 1000, total_ingresos: 500, total_gastos: 300, saldo_final: 1200,
-  cantidad_movimientos: 3,
-  ingresos_por_categoria: [{ id: 's', nombre: 'Sueldo', color: '#4e913f', total: 500, porcentaje: 100 }],
-  gastos_por_categoria: [{ id: 'c', nombre: 'Comida', color: '#e9444f', total: 300, porcentaje: 100 }],
+  resultado_mes: 200, tasa_ahorro: 40, cantidad_movimientos: 3,
+  ingresos_por_categoria: [{ id: 's', nombre: 'Sueldo', color: '#4e913f', total: 500, porcentaje: 100, total_mes_anterior: 400 }],
+  gastos_por_categoria: [{ id: 'c', nombre: 'Comida', color: '#e9444f', total: 300, porcentaje: 100, total_mes_anterior: 350 }],
   gastos_por_metodo_pago: [{ id: 'e', nombre: 'Efectivo', color: null, total: 300, porcentaje: 100 }],
   aportes_objetivos: 0,
   vencimientos: [{ id: 'v', nombre: 'Luz', monto: 80, fecha_vencimiento: '2026-11-10', estado: 'pendiente', fecha_pago: null }],
   total_vencimientos_pendientes: 80,
-  comparacion_mes_anterior: { mes: '2026-10', total_ingresos: 400, total_gastos: 350, saldo_final: 1000 },
+  comparacion_mes_anterior: {
+    mes: '2026-10', total_ingresos: 400, total_gastos: 350, saldo_final: 1000, resultado_mes: 50, tasa_ahorro: 12.5,
+  },
   ...over,
 });
 
 const report = (over = {}) => ({
   mes: '2026-11', estado: 'abierto', cerrado_en: null, puede_cerrar: true, motivo_no_cerrable: null,
-  puede_reabrir: false, monedas: [resumen(), resumen({ moneda: 'USD', saldo_inicial: 10, total_ingresos: 0, total_gastos: 0, saldo_final: 10 })],
+  puede_reabrir: false, monedas: [resumen(), resumen({ moneda: 'USD', saldo_inicial: 10, total_ingresos: 0, total_gastos: 0, saldo_final: 10, resultado_mes: 0, tasa_ahorro: null })],
   ...over,
 });
 
@@ -53,14 +55,37 @@ function setup(props = {}) {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('MonthlyReportView', () => {
-  it('shows the balance equation of the selected currency', () => {
+  it('leads with the month result, its savings rate and the previous month', () => {
     setup();
-    const eq = screen.getByRole('group', { name: 'Balance de Noviembre 2026 en ARS' });
-    expect(within(eq).getByText('ARS 1.000,00')).toBeInTheDocument();
-    expect(within(eq).getByText('+ARS 500,00')).toBeInTheDocument();
-    expect(within(eq).getByText('−ARS 300,00')).toBeInTheDocument();
-    expect(within(eq).getByText('ARS 1.200,00')).toBeInTheDocument();
-    expect(screen.getByText(/Mes anterior: saldo final ARS 1\.000,00/)).toBeInTheDocument();
+    const result = screen.getByRole('group', { name: 'Resultado de Noviembre 2026 en ARS' });
+    expect(within(result).getByText('+ARS 200,00')).toBeInTheDocument();
+    expect(within(result).getByText('Entró más de lo que salió: te quedó el 40% de lo que ingresó.')).toBeInTheDocument();
+    expect(within(result).getByText('En octubre: +ARS 50,00')).toBeInTheDocument();
+  });
+
+  it('compares income, expenses and savings with the previous month', () => {
+    setup();
+    const figures = screen.getByRole('list', { name: 'Ingresos, gastos y ahorro de Noviembre 2026' });
+    expect(within(figures).getByText('+ARS 500,00')).toBeInTheDocument();
+    expect(within(figures).getByText('+25% contra octubre')).toBeInTheDocument();
+    expect(within(figures).getByText('−ARS 300,00')).toBeInTheDocument();
+    expect(within(figures).getByText('−14,3% contra octubre')).toBeInTheDocument();
+    expect(within(figures).getByText('40%')).toBeInTheDocument();
+    expect(within(figures).getByText('12,5% en octubre')).toBeInTheDocument();
+  });
+
+  it('says when more went out than came in', () => {
+    setup({ report: report({ monedas: [resumen({ total_ingresos: 100, total_gastos: 300, resultado_mes: -200, tasa_ahorro: -200 })] }) });
+    const result = screen.getByRole('group', { name: 'Resultado de Noviembre 2026 en ARS' });
+    expect(within(result).getByText('−ARS 200,00')).toBeInTheDocument();
+    expect(within(result).getByText('Salió más de lo que entró: gastaste ARS 200,00 por encima de tus ingresos.')).toBeInTheDocument();
+  });
+
+  it('keeps the accumulated balance as secondary data', () => {
+    setup();
+    const saldo = screen.getByRole('group', { name: 'Saldo acumulado en ARS' });
+    expect(within(saldo).getByText('ARS 1.000,00')).toBeInTheDocument();
+    expect(within(saldo).getByText('ARS 1.200,00')).toBeInTheDocument();
   });
 
   it('switches currency through tabs', () => {
@@ -122,7 +147,9 @@ describe('MonthlyReportView', () => {
 
   it('lists category breakdowns and due payments with state text', () => {
     setup();
-    expect(screen.getByRole('table', { name: 'Gastos por categoría' })).toHaveTextContent('Comida');
+    const gastos = screen.getByRole('table', { name: 'Gastos por categoría' });
+    expect(gastos).toHaveTextContent('Comida');
+    expect(within(gastos).getByText('−14,3%')).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Gastos por método de pago' })).toHaveTextContent('Efectivo');
     expect(screen.getByRole('table', { name: 'Vencimientos del mes' })).toHaveTextContent('Pendiente');
   });
@@ -136,8 +163,8 @@ describe('MonthlyReportView', () => {
   it('hides amounts when privacy mode is on', () => {
     setup();
     fireEvent.click(screen.getByRole('button', { name: 'Privacidad' }));
-    const eq = screen.getByRole('group', { name: 'Balance de Noviembre 2026 en ARS' });
-    expect(eq).not.toHaveTextContent('1.200');
+    const eq = screen.getByRole('group', { name: 'Resultado de Noviembre 2026 en ARS' });
+    expect(eq).not.toHaveTextContent('200,00');
     expect(within(eq).getAllByText(/\*\*\*\*/).length).toBeGreaterThan(0);
   });
 });

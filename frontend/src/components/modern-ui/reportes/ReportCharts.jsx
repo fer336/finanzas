@@ -4,17 +4,14 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
-  ComposedChart,
   LabelList,
-  Legend,
-  Line,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { formatMoney, monthLabel, shortMonthLabel, waterfallSteps } from './reportFormat';
+import { formatMoney, monthLabel, monthResult, shortMonthLabel, waterfallSteps } from './reportFormat';
 
 // Income and expense greens/reds are indistinguishable for deuteranopes
 // (validated ΔE 0.4), so color never carries meaning alone: expenses are
@@ -36,9 +33,6 @@ const tooltipStyle = {
 const axisTick = { fill: 'var(--muted-foreground)', fontSize: 11 };
 const MONO = "'JetBrains Mono', ui-monospace, monospace";
 
-// Legend and labels wear text tokens; the swatch beside them carries identity.
-const legendText = (value) => <span style={{ color: 'var(--foreground)' }}>{value}</span>;
-
 function ExpenseHatch() {
   return (
     <defs>
@@ -58,16 +52,17 @@ export function BalanceWaterfall({ resumen, formatAmount, isMobile }) {
     ...s,
     range: [Math.min(s.start, s.end), Math.max(s.start, s.end)],
     // Currency is named in the caption; labels stay short so they fit on one line
-    labelText: formatMoney(s.value, '', formatAmount, { sign: s.kind !== 'total', decimals: 0 }).replace(/^([+−]?) /, '$1'),
+    labelText: formatMoney(s.value, '', formatAmount, { sign: true, decimals: 0 }).replace(/^([+−]?) /, '$1'),
   }));
   const vertical = isMobile; // horizontal bars on narrow screens
   const height = vertical ? Math.max(220, steps.length * 44) : 280;
 
   return (
     <figure className="m-0">
-      <figcaption className="mb-2 text-[13px] text-muted-foreground">
-        Cómo se movió el saldo en {monthLabel(resumen.mes)} ({resumen.moneda})
-      </figcaption>
+      <figcaption className="mb-1 text-[15px] font-semibold text-foreground">De dónde sale el resultado</figcaption>
+      <p className="mb-3 text-[13px] text-muted-foreground">
+        Lo que entró en {monthLabel(resumen.mes)} y lo que se fue en cada categoría, en {resumen.moneda}.
+      </p>
       <div style={{ height }} aria-hidden="true">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
@@ -93,7 +88,7 @@ export function BalanceWaterfall({ resumen, formatAmount, isMobile }) {
             <Tooltip
               cursor={{ fill: 'var(--muted)', opacity: 0.4 }}
               contentStyle={tooltipStyle}
-              formatter={(_, __, item) => [formatMoney(item.payload.value, resumen.moneda, formatAmount, { sign: item.payload.kind !== 'total' }), item.payload.label]}
+              formatter={(_, __, item) => [formatMoney(item.payload.value, resumen.moneda, formatAmount, { sign: true }), item.payload.label]}
               labelFormatter={() => ''}
             />
             <Bar dataKey="range" radius={2} isAnimationActive={false}>
@@ -123,23 +118,23 @@ export function EvolutionChart({ evolution, mes, formatAmount, onSelectMonth, is
   const puntos = (evolution?.meses || []).slice(isMobile ? -6 : -12).map((p) => ({
     ...p,
     eje: shortMonthLabel(p.mes),
-    gastosNeg: -p.total_gastos,
+    resultado: monthResult(p),
   }));
   if (!puntos.length) return null;
   const moneda = evolution.moneda;
-  const money = (v) => formatMoney(v, moneda, formatAmount, { decimals: 0 });
+  const money = (v, opts) => formatMoney(v, moneda, formatAmount, { decimals: 0, ...opts });
 
   return (
     <figure className="m-0">
-      <figcaption className="mb-2 text-[13px] text-muted-foreground">
-        Ingresos, gastos y saldo final de los últimos {puntos.length} meses ({moneda})
-      </figcaption>
-      <div className="h-[260px]" aria-hidden="true">
+      <figcaption className="mb-1 text-[15px] font-semibold text-foreground">Resultado mes a mes</figcaption>
+      <p className="mb-3 text-[13px] text-muted-foreground">
+        Lo que quedó (o faltó) cada mes en {moneda}, de los últimos {puntos.length} meses. Tocá un mes para verlo.
+      </p>
+      <div className="h-[240px]" aria-hidden="true">
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart
+          <BarChart
             data={puntos}
-            margin={{ top: 8, right: 8, bottom: 0, left: 8 }}
-            stackOffset="sign"
+            margin={{ top: 20, right: 8, bottom: 0, left: 8 }}
             onClick={(e) => e?.activePayload?.[0] && onSelectMonth(e.activePayload[0].payload.mes)}
           >
             <ExpenseHatch />
@@ -160,26 +155,55 @@ export function EvolutionChart({ evolution, mes, formatAmount, onSelectMonth, is
             <YAxis tick={axisTick} tickFormatter={compact} axisLine={false} tickLine={false} width={56} />
             <ReferenceLine y={0} stroke="var(--chart-axis-line)" />
             <Tooltip
+              cursor={{ fill: 'var(--muted)', opacity: 0.4 }}
               contentStyle={tooltipStyle}
               labelFormatter={(_, payload) => (payload?.[0] ? monthLabel(payload[0].payload.mes) : '')}
-              formatter={(value, name) => [money(Math.abs(value)), name]}
+              formatter={(_, __, item) => [
+                `${money(item.payload.resultado, { sign: true })} (entró ${money(item.payload.total_ingresos)}, salió ${money(item.payload.total_gastos)})`,
+                'Resultado',
+              ]}
             />
-            <Legend wrapperStyle={{ fontSize: 12 }} formatter={legendText} />
-            <Bar name="Ingresos (+)" dataKey="total_ingresos" stackId="flujo" fill="var(--income)" radius={[2, 2, 0, 0]} isAnimationActive={false} cursor="pointer" />
-            <Bar name="Gastos (−)" dataKey="gastosNeg" stackId="flujo" fill="url(#report-expense-hatch)" radius={[0, 0, 2, 2]} isAnimationActive={false} cursor="pointer" />
-            <Line name="Saldo final" dataKey="saldo_final" stroke="var(--primary-soft)" strokeWidth={2} dot={{ r: 4, strokeWidth: 2, stroke: 'var(--surface)', fill: 'var(--primary-soft)' }} isAnimationActive={false} />
-          </ComposedChart>
+            <Bar dataKey="resultado" radius={2} isAnimationActive={false} cursor="pointer">
+              {puntos.map((p) => (
+                <Cell
+                  key={p.mes}
+                  fill={p.resultado < 0 ? 'url(#report-expense-hatch)' : 'var(--income)'}
+                  fillOpacity={p.mes === mes ? 1 : 0.55}
+                />
+              ))}
+              <LabelList
+                dataKey="resultado"
+                position="top"
+                content={({ x, y, width, height, index }) => {
+                  const p = puntos[index];
+                  if (!p || p.mes !== mes) return null;
+                  const below = p.resultado < 0;
+                  const top = Math.min(y, y + height);
+                  const bottom = Math.max(y, y + height);
+                  return (
+                    <text
+                      x={x + width / 2} y={below ? bottom + 14 : top - 6} textAnchor="middle"
+                      style={{ fill: 'var(--foreground)', fontSize: 11, fontFamily: MONO }}
+                    >
+                      {formatMoney(p.resultado, '', formatAmount, { sign: true, decimals: 0 }).replace(/^([+−]?) /, '$1')}
+                    </text>
+                  );
+                }}
+              />
+            </Bar>
+          </BarChart>
         </ResponsiveContainer>
       </div>
       <table className="sr-only">
-        <caption>Evolución mensual en {moneda}</caption>
-        <thead><tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Saldo final</th></tr></thead>
+        <caption>Resultado mensual en {moneda}</caption>
+        <thead><tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Resultado</th><th>Saldo final</th></tr></thead>
         <tbody>
           {puntos.map((p) => (
             <tr key={p.mes}>
               <td>{monthLabel(p.mes)}</td>
               <td>{money(p.total_ingresos)}</td>
               <td>{money(p.total_gastos)}</td>
+              <td>{money(p.resultado, { sign: true })}</td>
               <td>{money(p.saldo_final)}</td>
             </tr>
           ))}

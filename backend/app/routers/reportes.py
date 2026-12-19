@@ -1,8 +1,9 @@
 """
 Monthly balance report endpoints (accountant-style, per currency).
 
-GET  /mensual?mes=YYYY-MM            report of every currency of the month
-GET  /evolucion?hasta=YYYY-MM&meses= income, expenses and closing balance per month
+GET  /mensual?mes=YYYY-MM            report of every currency of the month: month result
+                                     (income - expenses), savings rate and the previous month
+GET  /evolucion?hasta=YYYY-MM&meses= income, expenses, month result and closing balance per month
 POST /mensual/{mes}/cerrar           close a finished month (frozen snapshot)
 POST /mensual/{mes}/reabrir          reopen the latest closed month
 """
@@ -46,6 +47,20 @@ def _json(value):
     return value
 
 
+def _resultado(ingresos, gastos) -> dict:
+    """Month result (income - expenses) and the share of income kept, in percent."""
+    resultado = Decimal(ingresos) - Decimal(gastos)
+    tasa = round(float(resultado / Decimal(ingresos) * 100), 1) if ingresos else None
+    return {"resultado_mes": resultado, "tasa_ahorro": tasa}
+
+
+def _con_mes_anterior(filas: list, previas: list) -> list:
+    """Add each category's total of the previous month (0 when it had none)."""
+    totales = {(f.get("id") or f.get("nombre")): f["total"] for f in previas or []}
+    return [{**f, "total_mes_anterior": totales.get(f.get("id") or f.get("nombre"), Decimal("0"))}
+            for f in filas or []]
+
+
 def _resumen(reporte: ReporteMensualRepository, cierres: CierreMensualRepository,
              usuario_id: UUID, mes: str, moneda: str) -> dict:
     """Snapshot for closed months, live calculation otherwise."""
@@ -70,11 +85,15 @@ def _reporte_mensual(db: Session, usuario_id: UUID, mes: str) -> dict:
     for moneda in monedas:
         actual = _resumen(reporte, cierres, usuario_id, mes, moneda)
         previo = _resumen(reporte, cierres, usuario_id, anterior, moneda)
+        actual.update(_resultado(actual["total_ingresos"], actual["total_gastos"]))
+        for clave in ("ingresos_por_categoria", "gastos_por_categoria"):
+            actual[clave] = _con_mes_anterior(actual.get(clave), previo.get(clave))
         actual["comparacion_mes_anterior"] = {
             "mes": anterior,
             "total_ingresos": previo["total_ingresos"],
             "total_gastos": previo["total_gastos"],
             "saldo_final": previo["saldo_final"],
+            **_resultado(previo["total_ingresos"], previo["total_gastos"]),
         }
         items.append(actual)
 
@@ -136,6 +155,7 @@ def get_evolucion(
                 "total_ingresos": ingresos,
                 "total_gastos": gastos,
                 "saldo_final": saldo_final,
+                "resultado_mes": Decimal(ingresos) - Decimal(gastos),
                 "estado": "cerrado" if cierres.esta_cerrado(current_user.id, mes) else "abierto",
             }
         )

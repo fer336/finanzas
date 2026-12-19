@@ -3,12 +3,16 @@ import PropTypes from 'prop-types';
 import { ChevronLeft, ChevronRight, Download, Lock, Unlock } from 'lucide-react';
 import { useAmountVisibility } from '../../../contexts/AmountVisibilityContext';
 import { BalanceWaterfall, EvolutionChart } from './ReportCharts';
-import { formatMoney, monthLabel, monthName, percentLabel, shiftMonth } from './reportFormat';
+import {
+  formatMoney, monthLabel, monthName, monthResult, percentChange, percentLabel, savingsRate, shiftMonth, signedPercent,
+} from './reportFormat';
+import './reportes.css';
 
 /**
- * MonthlyReportView — presentational monthly balance (accountant style):
- * saldo inicial + ingresos − gastos = saldo final, per currency, with the
- * monthly waterfall, breakdowns, due payments and the multi-month evolution.
+ * MonthlyReportView — presentational monthly report, read month by month:
+ * the month result (ingresos − gastos) leads, compared with the previous month,
+ * followed by where it came from, the breakdowns and the result of each month.
+ * The accumulated balance (saldo inicial → saldo final) stays as secondary data.
  * Data and actions come from the container (ModernReportesView).
  */
 
@@ -40,7 +44,7 @@ function EstadoPill({ estado }) {
   const Icon = cerrado ? Lock : Unlock;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-[3px] font-mono text-[10.5px] uppercase tracking-[.06em] ${
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-[3px] text-[12.5px] font-medium ${
         cerrado ? 'border-[var(--border-strong)] text-foreground' : 'border-border text-muted-foreground'
       }`}
     >
@@ -50,72 +54,178 @@ function EstadoPill({ estado }) {
   );
 }
 
-function BalanceEquation({ resumen, mes, formatAmount, isMobile }) {
-  const money = (v, opts) => formatMoney(v, resumen.moneda, formatAmount, opts);
-  const terms = [
-    { op: null, label: 'Saldo inicial', value: money(resumen.saldo_inicial), tone: 'text-foreground' },
-    { op: '+', label: 'Ingresos', value: money(resumen.total_ingresos, { sign: true }), tone: 'text-[var(--income-dark)] dark:text-[var(--income-light)]' },
-    { op: '−', label: 'Gastos', value: money(-resumen.total_gastos, { sign: true }), tone: 'text-[var(--expense-dark)] dark:text-[var(--expense-light)]' },
+function verdict(resultado, tasa, money) {
+  if (resultado > 0) {
+    return tasa !== null && tasa !== undefined
+      ? `Entró más de lo que salió: te quedó el ${percentLabel(tasa)} de lo que ingresó.`
+      : 'Entró más de lo que salió.';
+  }
+  if (resultado < 0) return `Salió más de lo que entró: gastaste ${money(-resultado)} por encima de tus ingresos.`;
+  return 'Entró lo mismo que salió.';
+}
+
+function MonthStrip({ resumen }) {
+  const max = Math.max(resumen.total_ingresos, resumen.total_gastos) || 1;
+  const rows = [
+    { kind: 'ingreso', label: 'Entró', value: resumen.total_ingresos },
+    { kind: 'gasto', label: 'Salió', value: resumen.total_gastos },
   ];
+  return (
+    <div className="report-strip" aria-hidden="true">
+      {rows.map((r) => (
+        <div key={r.kind} className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-3">
+          <span className="text-[12.5px] text-muted-foreground">{r.label}</span>
+          <div className="report-strip-track">
+            <div className="report-strip-fill" data-kind={r.kind} style={{ transform: `scaleX(${r.value / max})` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MonthResult({ resumen, mes, formatAmount, isMobile }) {
+  const money = (v, opts) => formatMoney(v, resumen.moneda, formatAmount, opts);
+  const resultado = monthResult(resumen);
   const previo = resumen.comparacion_mes_anterior;
-  const delta = previo ? resumen.saldo_final - previo.saldo_final : null;
+  const tone = resultado < 0
+    ? 'text-[var(--expense-dark)] dark:text-[var(--expense-light)]'
+    : 'text-foreground';
 
   return (
-    <section aria-label="Ecuación del balance">
-      <div
-        role="group"
-        aria-label={`Balance de ${monthLabel(mes)} en ${resumen.moneda}`}
-        className={`grid gap-x-6 gap-y-3 border-b border-[var(--divider)] pb-5 ${isMobile ? 'grid-cols-1' : 'grid-cols-[repeat(3,auto)_1fr] items-end'}`}
-      >
-        {terms.map((t) => (
-          <div key={t.label} className={isMobile ? 'flex items-baseline justify-between gap-4' : ''}>
-            <p className="text-[12px] font-medium text-muted-foreground">{t.label}</p>
-            <p className={`font-mono text-[18px] font-semibold tabular-nums ${t.tone}`}>{t.value}</p>
-          </div>
-        ))}
-        <div className={isMobile ? 'flex items-baseline justify-between gap-4 border-t border-[var(--divider)] pt-3' : 'justify-self-end text-right'}>
-          <p className="text-[12px] font-medium text-muted-foreground">= Saldo final</p>
-          <p className={`font-serif font-bold tabular-nums leading-none text-foreground ${isMobile ? 'text-[26px]' : 'text-[38px]'}`}>
-            {money(resumen.saldo_final)}
-          </p>
-        </div>
+    <section
+      role="group"
+      aria-label={`Resultado de ${monthLabel(mes)} en ${resumen.moneda}`}
+      className={`grid gap-6 rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface-violet)] ${
+        isMobile ? 'p-4' : 'grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] items-end p-6'
+      }`}
+    >
+      <div className="min-w-0">
+        <p className="text-[14px] font-medium text-muted-foreground">Resultado de {monthName(mes)}</p>
+        <p className={`report-result-figure mt-2 ${tone}`}>{money(resultado, { sign: true })}</p>
+        <p className="mt-3 max-w-[46ch] text-[15px] leading-snug text-foreground">{verdict(resultado, savingsRate(resumen), money)}</p>
       </div>
-      {previo && (
-        <p className="mt-2 text-[13px] text-muted-foreground">
-          Mes anterior: saldo final {money(previo.saldo_final)}
-          {delta !== 0 && ` (${money(delta, { sign: true })} este mes)`}
-        </p>
-      )}
+      <div className="min-w-0 space-y-4">
+        <MonthStrip resumen={resumen} />
+        {previo && (
+          <p className="text-[13.5px] text-muted-foreground">
+            En {monthName(previo.mes)}: {money(monthResult(previo), { sign: true })}
+          </p>
+        )}
+      </div>
     </section>
   );
 }
 
-function BreakdownTable({ title, rows, moneda, formatAmount, emptyText }) {
+function MonthFigures({ resumen, mes, formatAmount, isMobile }) {
+  const money = (v, opts) => formatMoney(v, resumen.moneda, formatAmount, opts);
+  const previo = resumen.comparacion_mes_anterior;
+  const contra = (actual, anterior) => {
+    const cambio = previo ? percentChange(actual, anterior) : null;
+    return cambio === null ? 'Sin datos del mes anterior' : `${signedPercent(cambio)} contra ${monthName(previo.mes)}`;
+  };
+  const tasa = savingsRate(resumen);
+  const tasaPrevia = previo ? savingsRate(previo) : null;
+  const items = [
+    {
+      key: 'ingresos', label: 'Ingresos', value: money(resumen.total_ingresos, { sign: true }),
+      tone: 'text-[var(--income-dark)] dark:text-[var(--income-light)]',
+      note: contra(resumen.total_ingresos, previo?.total_ingresos),
+    },
+    {
+      key: 'gastos', label: 'Gastos', value: money(-resumen.total_gastos, { sign: true }),
+      tone: 'text-[var(--expense-dark)] dark:text-[var(--expense-light)]',
+      note: contra(resumen.total_gastos, previo?.total_gastos),
+    },
+    {
+      key: 'ahorro', label: 'Ahorro', value: tasa === null || tasa === undefined ? 'Sin ingresos' : percentLabel(tasa),
+      tone: 'text-foreground',
+      note: tasaPrevia === null || tasaPrevia === undefined ? 'Sin datos del mes anterior' : `${percentLabel(tasaPrevia)} en ${monthName(previo.mes)}`,
+    },
+  ];
+  return (
+    <ul
+      aria-label={`Ingresos, gastos y ahorro de ${monthLabel(mes)}`}
+      className={`m-0 grid list-none p-0 ${isMobile ? 'grid-cols-1 divide-y' : 'grid-cols-3 divide-x'} divide-[var(--divider)] border-y border-[var(--divider)]`}
+    >
+      {items.map((item) => (
+        <li key={item.key} className={isMobile ? 'flex items-baseline justify-between gap-4 py-3' : 'px-5 py-4 first:pl-0'}>
+          <div>
+            <p className="text-[13px] font-medium text-muted-foreground">{item.label}</p>
+            {isMobile && <p className="mt-0.5 text-[12.5px] text-muted-foreground">{item.note}</p>}
+          </div>
+          <div className={isMobile ? 'text-right' : ''}>
+            <p className={`whitespace-nowrap font-mono text-[20px] font-semibold tabular-nums ${item.tone}`}>{item.value}</p>
+            {!isMobile && <p className="mt-1 text-[12.5px] text-muted-foreground">{item.note}</p>}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AccumulatedBalance({ resumen, formatAmount }) {
+  const money = (v) => formatMoney(v, resumen.moneda, formatAmount);
+  return (
+    <section role="group" aria-label={`Saldo acumulado en ${resumen.moneda}`} className="text-[13.5px] text-muted-foreground">
+      <h2 className="text-[14px] font-semibold text-foreground">Saldo acumulado</h2>
+      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+        <dt>Al empezar el mes</dt>
+        <dd className="m-0 text-right font-mono tabular-nums text-foreground">{money(resumen.saldo_inicial)}</dd>
+        <dt>Al terminar el mes</dt>
+        <dd className="m-0 text-right font-mono tabular-nums text-foreground">{money(resumen.saldo_final)}</dd>
+      </dl>
+      <p className="mt-2 text-[12.5px]">Es lo que arrastra la cuenta de los meses anteriores; al cerrar el mes pasa al siguiente.</p>
+    </section>
+  );
+}
+
+const headClass = 'py-2 text-[12.5px] font-medium text-muted-foreground';
+
+function ChangeCell({ row, compare }) {
+  if (!compare || row.total_mes_anterior === undefined) return null;
+  const cambio = percentChange(row.total, row.total_mes_anterior);
+  return (
+    <td className="whitespace-nowrap py-2 pl-3 text-right font-mono text-[12.5px] tabular-nums text-muted-foreground">
+      {cambio === null ? 'Nuevo' : signedPercent(cambio)}
+    </td>
+  );
+}
+
+function BreakdownTable({ title, rows, moneda, formatAmount, emptyText, compare = false, isMobile }) {
+  const hasCompare = compare && rows.some((r) => r.total_mes_anterior !== undefined);
+  const columns = 2 + (isMobile ? 0 : 1) + (hasCompare ? 1 : 0);
   return (
     <div className="min-w-0">
       <table aria-label={title} className="w-full border-collapse text-sm">
-        <caption className="mb-2 text-left text-base font-semibold text-foreground">{title}</caption>
+        <caption className="mb-1 text-left text-[15px] font-semibold text-foreground">{title}</caption>
         <thead>
-          <tr className="font-mono text-[10.5px] uppercase tracking-[.08em] text-muted-foreground">
-            <th scope="col" className="py-2 pr-3 text-left font-medium">Concepto</th>
-            <th scope="col" className="py-2 pr-3 text-right font-medium">Monto</th>
-            <th scope="col" className="py-2 text-right font-medium">%</th>
+          <tr>
+            <th scope="col" className={`${headClass} pr-3 text-left`}>Concepto</th>
+            <th scope="col" className={`${headClass} pr-3 text-right`}>Monto</th>
+            {!isMobile && <th scope="col" className={`${headClass} text-right`}>Del total</th>}
+            {hasCompare && (
+              <th scope="col" className={`${headClass} whitespace-nowrap pl-3 text-right`}>
+                {isMobile ? 'Cambio' : 'Contra mes anterior'}
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr><td colSpan={3} className="py-3 text-[13.5px] italic text-muted-foreground">{emptyText}</td></tr>
+            <tr><td colSpan={columns} className="py-3 text-[13.5px] italic text-muted-foreground">{emptyText}</td></tr>
           )}
           {rows.map((r) => (
             <tr key={r.id ?? r.nombre} className="border-t border-[var(--divider)]">
               <td className="py-2 pr-3">
                 <span className="flex items-center gap-2 text-foreground">
-                  <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.color || 'var(--muted-foreground)' }} />
+                  <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: r.color || 'var(--muted-foreground)' }} />
                   {r.nombre}
                 </span>
               </td>
               <td className="whitespace-nowrap py-2 pr-3 text-right font-mono tabular-nums text-foreground">{formatMoney(r.total, moneda, formatAmount)}</td>
-              <td className="py-2 text-right font-mono tabular-nums text-muted-foreground">{percentLabel(r.porcentaje)}</td>
+              {!isMobile && <td className="py-2 text-right font-mono tabular-nums text-muted-foreground">{percentLabel(r.porcentaje)}</td>}
+              {hasCompare && <ChangeCell row={r} compare />}
             </tr>
           ))}
         </tbody>
@@ -128,13 +238,13 @@ function DueTable({ resumen, formatAmount, isMobile }) {
   const rows = resumen.vencimientos || [];
   return (
     <table aria-label="Vencimientos del mes" className="w-full border-collapse text-sm">
-      <caption className="mb-2 text-left text-base font-semibold text-foreground">Vencimientos del mes</caption>
+      <caption className="mb-1 text-left text-[15px] font-semibold text-foreground">Vencimientos del mes</caption>
       <thead>
-        <tr className="font-mono text-[10.5px] uppercase tracking-[.08em] text-muted-foreground">
-          <th scope="col" className="py-2 pr-3 text-left font-medium">Vencimiento</th>
-          {!isMobile && <th scope="col" className="py-2 pr-3 text-left font-medium">Fecha</th>}
-          <th scope="col" className="py-2 pr-3 text-right font-medium">Monto</th>
-          <th scope="col" className="py-2 text-right font-medium">Estado</th>
+        <tr>
+          <th scope="col" className={`${headClass} pr-3 text-left`}>Vencimiento</th>
+          {!isMobile && <th scope="col" className={`${headClass} pr-3 text-left`}>Fecha</th>}
+          <th scope="col" className={`${headClass} pr-3 text-right`}>Monto</th>
+          <th scope="col" className={`${headClass} text-right`}>Estado</th>
         </tr>
       </thead>
       <tbody>
@@ -153,7 +263,7 @@ function DueTable({ resumen, formatAmount, isMobile }) {
               {!isMobile && <td className="py-2 pr-3 font-mono text-[12.5px] text-muted-foreground">{fecha}</td>}
               <td className="whitespace-nowrap py-2 pr-3 text-right font-mono tabular-nums text-foreground">{formatMoney(v.monto, resumen.moneda, formatAmount)}</td>
               <td className="py-2 text-right">
-                <span className={`rounded-full border px-2 py-[3px] font-mono text-[10.5px] uppercase ${pagado ? 'border-[var(--paid-text)] text-[var(--paid-text)]' : 'border-[var(--pending-border)] text-[var(--pending-text)] dark:text-[var(--accent-foreground)]'}`}>
+                <span className={`rounded-full border px-2 py-[3px] text-[12px] font-medium ${pagado ? 'border-[var(--paid-text)] text-[var(--paid-text)]' : 'border-[var(--pending-border)] text-[var(--pending-text)] dark:text-[var(--accent-foreground)]'}`}>
                   {pagado ? 'Pagado' : 'Pendiente'}
                 </span>
               </td>
@@ -305,7 +415,7 @@ const MonthlyReportView = ({
         </div>
       )}
 
-      <BalanceEquation resumen={resumen} mes={mes} formatAmount={formatAmount} isMobile={isMobile} />
+      <MonthResult resumen={resumen} mes={mes} formatAmount={formatAmount} isMobile={isMobile} />
 
       {vacio ? (
         <div className="mt-6 rounded-[10px] border border-dashed border-border p-5">
@@ -317,12 +427,15 @@ const MonthlyReportView = ({
       ) : (
         <>
           <div className="mt-6">
+            <MonthFigures resumen={resumen} mes={mes} formatAmount={formatAmount} isMobile={isMobile} />
+          </div>
+          <div className="mt-8">
             <BalanceWaterfall resumen={{ ...resumen, mes }} formatAmount={formatAmount} isMobile={isMobile} />
           </div>
-          <div className={`mt-8 grid gap-8 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
-            <BreakdownTable title="Ingresos por categoría" rows={resumen.ingresos_por_categoria} moneda={resumen.moneda} formatAmount={formatAmount} emptyText="Sin ingresos este mes." />
-            <BreakdownTable title="Gastos por categoría" rows={resumen.gastos_por_categoria} moneda={resumen.moneda} formatAmount={formatAmount} emptyText="Sin gastos este mes." />
-            <BreakdownTable title="Gastos por método de pago" rows={resumen.gastos_por_metodo_pago} moneda={resumen.moneda} formatAmount={formatAmount} emptyText="Sin gastos este mes." />
+          <div className={`mt-10 grid gap-x-10 gap-y-8 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
+            <BreakdownTable title="Gastos por categoría" rows={resumen.gastos_por_categoria} moneda={resumen.moneda} formatAmount={formatAmount} emptyText="Sin gastos este mes." compare isMobile={isMobile} />
+            <BreakdownTable title="Ingresos por categoría" rows={resumen.ingresos_por_categoria} moneda={resumen.moneda} formatAmount={formatAmount} emptyText="Sin ingresos este mes." compare isMobile={isMobile} />
+            <BreakdownTable title="Gastos por método de pago" rows={resumen.gastos_por_metodo_pago} moneda={resumen.moneda} formatAmount={formatAmount} emptyText="Sin gastos este mes." isMobile={isMobile} />
             <div className="min-w-0 space-y-2">
               <DueTable resumen={resumen} formatAmount={formatAmount} isMobile={isMobile} />
               {resumen.aportes_objetivos > 0 && (
@@ -337,6 +450,10 @@ const MonthlyReportView = ({
 
       <div className="mt-10">
         <EvolutionChart evolution={evolution} mes={mes} formatAmount={formatAmount} onSelectMonth={onChangeMonth} isMobile={isMobile} />
+      </div>
+
+      <div className={`mt-10 border-t border-[var(--divider)] pt-6 ${isMobile ? '' : 'max-w-[420px]'}`}>
+        <AccumulatedBalance resumen={resumen} formatAmount={formatAmount} />
       </div>
 
       {isMobile && <div className="mt-6">{actions}</div>}

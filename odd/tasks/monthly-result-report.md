@@ -14,8 +14,8 @@ Branch: `feat/monthly-result-report` from main (v1.0.41). Delivery: single-pr un
 ## Tasks
 
 - [x] T1 S1-S2 backend: `resultado_mes`, `tasa_ahorro`, previous-month result and per-category previous totals in `/reportes/mensual`; `resultado` per month in `/reportes/evolucion`. Additive fields only. Route: inline. Risk: none (additive fields). RED 4 failed → GREEN 9 passed; backend suite 78 passed.
-- [ ] T2 S1-S3 frontend redesign (Hallmark, app screen): result-led header, figures vs previous month, month-only waterfall, tables with variation, evolution of the monthly result, secondary accumulated balance. Route: inline.
-- [ ] T3 S4 PDF reorder. Route: inline.
+- [x] T2 S1-S3 frontend redesign (Hallmark, app screen): result-led header, figures vs previous month, month-only waterfall, tables with variation, evolution of the monthly result, secondary accumulated balance. Route: inline. RED 6 failed → GREEN; Vitest 239 passed, build OK, sloplint --scope app 0 FAIL (26b waived).
+- [x] T3 S4 PDF reorder. Route: inline. RED 1 failed → GREEN 3 passed.
 
 ## Log
 
@@ -23,3 +23,4 @@ Branch: `feat/monthly-result-report` from main (v1.0.41). Delivery: single-pr un
 - L2 Branches `feat/monthly-balance-report*` deleted (remote and local) after confirming they are in origin/main.
 - L3 (2026-12-19) user chose: "Resultado protagonista (Recommended)".
 - L4 Route evidence: one feature, two deliverables (API fields, screen redesign) with no parallel writer reason; inline.
+- L5 Hallmark run: app screen, full redesign inside locked DESIGN.md. Signature: the month strip (income against expenses) beside the result. Table heads moved to sentence case body face (Hallmark Floor 9 over DESIGN.md's tracked mono heads). Render-checked light, dark and a real 390px mobile viewport (chrome-headless-shell; headless=new clamps to 500px). Fixes from the render: Cormorant lining numerals, short "Cambio" head on mobile, negative bar label below the bar.

@@ -51,20 +51,47 @@ export function percentLabel(porcentaje) {
   return `${Number(porcentaje || 0).toLocaleString('es-AR', { maximumFractionDigits: 1 })}%`;
 }
 
+/** Month result (income − expenses); falls back to the totals for older payloads. */
+export function monthResult(resumen) {
+  if (!resumen) return 0;
+  return resumen.resultado_mes ?? (resumen.total_ingresos || 0) - (resumen.total_gastos || 0);
+}
+
+/** Share of income kept, in percent; null when nothing came in. */
+export function savingsRate(resumen) {
+  if (!resumen) return null;
+  if (resumen.tasa_ahorro !== undefined) return resumen.tasa_ahorro;
+  return resumen.total_ingresos ? (monthResult(resumen) / resumen.total_ingresos) * 100 : null;
+}
+
+/** Percent change from `previous` to `current`; null when there is no base to compare with. */
+export function percentChange(current, previous) {
+  if (!previous) return null;
+  return ((current - previous) / Math.abs(previous)) * 100;
+}
+
+/** "+25%", "−14,3%", "0%". */
+export function signedPercent(value) {
+  const rounded = Math.round(value * 10) / 10;
+  const body = Math.abs(rounded).toLocaleString('es-AR', { maximumFractionDigits: 1 });
+  if (rounded === 0) return '0%';
+  return `${rounded < 0 ? '−' : '+'}${body}%`;
+}
+
 /**
- * Waterfall steps: opening, income, expense categories, closing.
- * Beyond `maxCategories` the smallest expense categories fold into "Otros gastos".
+ * Waterfall of the month alone: income goes up from zero, each expense category
+ * comes down, and the last bar is the month result. Beyond `maxCategories` the
+ * smallest expense categories fold into "Otros gastos".
  */
 export function waterfallSteps(resumen, { maxCategories = 5 } = {}) {
   const steps = [];
-  let running = resumen.saldo_inicial;
-  steps.push({ key: 'inicial', label: 'Saldo inicial', kind: 'total', start: 0, end: running, value: running });
+  let running = 0;
   if (resumen.total_ingresos) {
     steps.push({
       key: 'ingresos', label: 'Ingresos', kind: 'ingreso',
-      start: running, end: running + resumen.total_ingresos, value: resumen.total_ingresos,
+      start: 0, end: resumen.total_ingresos, value: resumen.total_ingresos,
     });
-    running += resumen.total_ingresos;
+    running = resumen.total_ingresos;
   }
   const categorias = resumen.gastos_por_categoria || [];
   const visibles = categorias.length > maxCategories ? categorias.slice(0, maxCategories - 1) : categorias;
@@ -77,6 +104,7 @@ export function waterfallSteps(resumen, { maxCategories = 5 } = {}) {
     });
     running -= cat.total;
   }
-  steps.push({ key: 'final', label: 'Saldo final', kind: 'total', start: 0, end: resumen.saldo_final, value: resumen.saldo_final });
+  const resultado = monthResult(resumen);
+  steps.push({ key: 'resultado', label: 'Resultado', kind: 'total', start: 0, end: resultado, value: resultado });
   return steps;
 }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { formatMoney, monthLabel, shiftMonth, waterfallSteps } from './reportFormat';
+import {
+  formatMoney, monthLabel, monthResult, percentChange, savingsRate, shiftMonth, signedPercent, waterfallSteps,
+} from './reportFormat';
 
 const fmt = (n, { decimals = 2 } = {}) =>
   n.toLocaleString('es-AR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
@@ -17,9 +19,9 @@ describe('reportFormat', () => {
     expect(formatMoney(50, 'ARS', fmt, { sign: true })).toBe('+ARS 50,00');
   });
 
-  it('builds a waterfall that ends at the closing balance and folds small categories', () => {
+  it('builds a month-only waterfall that ends at the month result and folds small categories', () => {
     const resumen = {
-      saldo_inicial: 1000, total_ingresos: 500, saldo_final: 900,
+      saldo_inicial: 1000, total_ingresos: 500, total_gastos: 600, saldo_final: 900,
       gastos_por_categoria: [
         { id: 'a', nombre: 'Comida', total: 300 },
         { id: 'b', nombre: 'Luz', total: 200 },
@@ -28,8 +30,19 @@ describe('reportFormat', () => {
     };
     const steps = waterfallSteps(resumen, { maxCategories: 2 });
 
-    expect(steps.map((s) => s.label)).toEqual(['Saldo inicial', 'Ingresos', 'Comida', 'Otros gastos', 'Saldo final']);
-    expect(steps[3]).toMatchObject({ start: 1200, end: 900, value: -300 });
-    expect(steps.at(-1)).toMatchObject({ start: 0, end: 900 });
+    expect(steps.map((s) => s.label)).toEqual(['Ingresos', 'Comida', 'Otros gastos', 'Resultado']);
+    expect(steps[0]).toMatchObject({ start: 0, end: 500 });
+    expect(steps[2]).toMatchObject({ start: 200, end: -100, value: -300 });
+    expect(steps.at(-1)).toMatchObject({ start: 0, end: -100, value: -100 });
+  });
+
+  it('computes the month result, savings rate and signed changes', () => {
+    expect(monthResult({ total_ingresos: 500, total_gastos: 300 })).toBe(200);
+    expect(savingsRate({ total_ingresos: 500, total_gastos: 300 })).toBe(40);
+    expect(savingsRate({ total_ingresos: 0, total_gastos: 300 })).toBeNull();
+    expect(percentChange(300, 350)).toBeCloseTo(-14.2857);
+    expect(percentChange(300, 0)).toBeNull();
+    expect(signedPercent(25)).toBe('+25%');
+    expect(signedPercent(-14.2857)).toBe('−14,3%');
   });
 });

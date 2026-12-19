@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.models.db_models import BalanceInicial, Transaccion
+from app.models.db_models import BalanceInicial, Categoria, Transaccion
 
 HOY = date(2026, 12, 18)
 
@@ -31,10 +31,11 @@ def client(db, usuario, monkeypatch):
     app.dependency_overrides.clear()
 
 
-def tx(db, usuario, tipo, monto, fecha, moneda="ARS"):
+def tx(db, usuario, tipo, monto, fecha, moneda="ARS", categoria=None):
     signed = Decimal(str(monto)) if tipo == "ingreso" else -Decimal(str(monto))
     db.add(Transaccion(id=uuid4(), usuario_id=usuario.id, tipo=tipo, monto=signed, moneda=moneda,
-                       monto_ars=signed, fecha_transaccion=fecha))
+                       monto_ars=signed, fecha_transaccion=fecha,
+                       categoria_id=categoria.id if categoria else None))
     db.flush()
 
 
@@ -57,7 +58,48 @@ def test_monthly_report_per_currency_with_previous_month(client, db, usuario):
     assert (ars["saldo_inicial"], ars["total_ingresos"], ars["total_gastos"], ars["saldo_final"]) == (1500.0, 0.0, 200.0, 1300.0)
     assert ars["comparacion_mes_anterior"] == {
         "mes": "2026-10", "total_ingresos": 500.0, "total_gastos": 0.0, "saldo_final": 1500.0,
+        "resultado_mes": 500.0, "tasa_ahorro": 100.0,
     }
+    assert (ars["resultado_mes"], ars["tasa_ahorro"]) == (-200.0, None)
+
+
+def test_monthly_report_leads_with_month_result_and_compares_categories(client, db, usuario):
+    comida = Categoria(id=uuid4(), nombre="Comida", tipo="gasto", usuario_id=usuario.id)
+    casa = Categoria(id=uuid4(), nombre="Casa", tipo="gasto", usuario_id=usuario.id)
+    sueldo = Categoria(id=uuid4(), nombre="Sueldo", tipo="ingreso", usuario_id=usuario.id)
+    db.add_all([comida, casa, sueldo])
+    db.flush()
+    tx(db, usuario, "ingreso", 1000, date(2026, 10, 1), categoria=sueldo)
+    tx(db, usuario, "gasto", 300, date(2026, 10, 5), categoria=comida)
+    tx(db, usuario, "ingreso", 2000, date(2026, 11, 1), categoria=sueldo)
+    tx(db, usuario, "gasto", 450, date(2026, 11, 5), categoria=comida)
+    tx(db, usuario, "gasto", 50, date(2026, 11, 6), categoria=casa)
+
+    ars = client.get("/api/v1/reportes/mensual", params={"mes": "2026-11"}).json()["monedas"][0]
+
+    assert (ars["resultado_mes"], ars["tasa_ahorro"]) == (1500.0, 75.0)
+    previo = ars["comparacion_mes_anterior"]
+    assert (previo["resultado_mes"], previo["tasa_ahorro"]) == (700.0, 70.0)
+    gastos = {c["nombre"]: c["total_mes_anterior"] for c in ars["gastos_por_categoria"]}
+    assert gastos == {"Comida": 300.0, "Casa": 0.0}
+    assert ars["ingresos_por_categoria"][0]["total_mes_anterior"] == 1000.0
+
+
+def test_closed_month_keeps_month_result_and_category_comparison(client, db, usuario):
+    comida = Categoria(id=uuid4(), nombre="Comida", tipo="gasto", usuario_id=usuario.id)
+    db.add(comida)
+    db.flush()
+    tx(db, usuario, "gasto", 100, date(2026, 10, 5), categoria=comida)
+    tx(db, usuario, "ingreso", 400, date(2026, 11, 1))
+    tx(db, usuario, "gasto", 300, date(2026, 11, 5), categoria=comida)
+    assert client.post("/api/v1/reportes/mensual/2026-10/cerrar").status_code == 200
+    assert client.post("/api/v1/reportes/mensual/2026-11/cerrar").status_code == 200
+
+    ars = client.get("/api/v1/reportes/mensual", params={"mes": "2026-11"}).json()["monedas"][0]
+
+    assert (ars["resultado_mes"], ars["tasa_ahorro"]) == (100.0, 25.0)
+    assert ars["comparacion_mes_anterior"]["resultado_mes"] == -100.0
+    assert ars["gastos_por_categoria"][0]["total_mes_anterior"] == 100.0
 
 
 def test_monthly_report_empty_month_lists_default_currency(client):
@@ -110,9 +152,9 @@ def test_evolution_returns_consecutive_months(client, db, usuario):
     assert resp.json() == {
         "moneda": "ARS",
         "meses": [
-            {"mes": "2026-09", "total_ingresos": 0.0, "total_gastos": 0.0, "saldo_final": 100.0, "estado": "abierto"},
-            {"mes": "2026-10", "total_ingresos": 50.0, "total_gastos": 0.0, "saldo_final": 150.0, "estado": "abierto"},
-            {"mes": "2026-11", "total_ingresos": 0.0, "total_gastos": 30.0, "saldo_final": 120.0, "estado": "abierto"},
+            {"mes": "2026-09", "total_ingresos": 0.0, "total_gastos": 0.0, "saldo_final": 100.0, "resultado_mes": 0.0, "estado": "abierto"},
+            {"mes": "2026-10", "total_ingresos": 50.0, "total_gastos": 0.0, "saldo_final": 150.0, "resultado_mes": 50.0, "estado": "abierto"},
+            {"mes": "2026-11", "total_ingresos": 0.0, "total_gastos": 30.0, "saldo_final": 120.0, "resultado_mes": -30.0, "estado": "abierto"},
         ],
     }
 

@@ -21,7 +21,7 @@ const CARD_ART = {
   },
 };
 
-const KpiCard = ({ kpiKey, label, value, subtext, borderColor, valueColor }) => {
+const KpiCard = ({ kpiKey, label, value, secondary = [], subtext, borderColor, valueColor }) => {
   const art = CARD_ART[kpiKey];
 
   return (
@@ -37,6 +37,11 @@ const KpiCard = ({ kpiKey, label, value, subtext, borderColor, valueColor }) => 
         >
           {value}
         </div>
+        {secondary.map((line) => (
+          <div key={line} className="truncate font-mono text-[12.5px] font-semibold sm:text-[14px]" style={{ color: valueColor }}>
+            {line}
+          </div>
+        ))}
         {subtext ? <div className="mt-0.5 truncate text-[11px] text-muted-foreground sm:text-[12px]">{subtext}</div> : null}
       </div>
       {art ? <DecorativeCardImage src={art.src} className={art.className} /> : null}
@@ -48,6 +53,8 @@ KpiCard.propTypes = {
   kpiKey: PropTypes.string,
   label: PropTypes.node.isRequired,
   value: PropTypes.node.isRequired,
+  /** Same figure in other currencies, one line each (e.g. "USD 400"). */
+  secondary: PropTypes.arrayOf(PropTypes.string),
   subtext: PropTypes.node,
   borderColor: PropTypes.string.isRequired,
   valueColor: PropTypes.string.isRequired,

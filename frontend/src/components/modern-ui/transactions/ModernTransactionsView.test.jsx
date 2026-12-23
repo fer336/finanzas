@@ -8,8 +8,10 @@ vi.mock('../../../hooks/useRefresh', () => ({
   useRefresh: () => ({ refresh: vi.fn(), isRefreshing: false }),
 }));
 
+const saldos = { ARS: 448551, USD: 250 };
 vi.mock('../../../hooks/useFinancialData', () => ({
   QUERY_KEYS: { transactions: 'transactions', dashboardStats: 'dashboardStats' },
+  useBalanceNeto: vi.fn((mes, moneda) => ({ data: { balance_neto: saldos[moneda] ?? 0 } })),
 }));
 
 vi.mock('../../../hooks/use-mobile', () => ({
@@ -52,7 +54,7 @@ describe('ModernTransactionsView document actions', () => {
     vi.unstubAllGlobals();
   });
 
-  it('keeps peso totals in pesos and shows other currencies apart', () => {
+  it('shows pesos and dollars in every card, plus the balance of each currency', () => {
     const records = [
       transactionBase,
       { ...transactionBase, id: 2, descripcion: 'Salario', tipo: 'ingreso', categoria: 'Trabajo', monto: 5000, moneda: 'ARS' },
@@ -62,10 +64,21 @@ describe('ModernTransactionsView document actions', () => {
     render(<ModernTransactionsView transactions={records} />);
     const kpi = (label) => screen.getByText(label, { selector: 'div' }).parentElement;
     expect(within(kpi('Ingresos')).getByText('$5.000')).toBeInTheDocument();
+    expect(within(kpi('Ingresos')).getByText('USD 400')).toBeInTheDocument();
     expect(within(kpi('Gastos')).getByText('$1.200')).toBeInTheDocument();
+    expect(within(kpi('Gastos')).getByText('USD 150')).toBeInTheDocument();
     expect(within(kpi('Balance')).getByText('$3.800')).toBeInTheDocument();
-    expect(screen.getByText('USD: ingresos 400 · gastos 150 · balance 250')).toBeInTheDocument();
+    expect(within(kpi('Balance')).getByText('USD 250')).toBeInTheDocument();
+    expect(within(kpi('Saldo')).getByText('$448.551')).toBeInTheDocument();
+    expect(within(kpi('Saldo')).getByText('USD 250')).toBeInTheDocument();
     expect(screen.getByText(/\+\s*USD 400/)).toBeInTheDocument();
+  });
+
+  it('keeps the cards in pesos only when there are no dollars', () => {
+    saldos.USD = 0;
+    render(<ModernTransactionsView transactions={[transactionBase]} />);
+    expect(screen.queryByText(/^USD /)).not.toBeInTheDocument();
+    saldos.USD = 250;
   });
 
   it('discloses filters, removes individual chips and sorts supplied records', () => {

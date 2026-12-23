@@ -100,7 +100,7 @@ export function exportarBalancePdf({ report, resumen, generatedAt = new Date(), 
   }
   y += 8;
 
-  const table = (title, columns, items, emptyText) => {
+  const table = (title, columns, items, emptyText, details) => {
     ensureSpace(20);
     text(title, margin, 12, { bold: true });
     y += 6;
@@ -116,6 +116,13 @@ export function exportarBalancePdf({ report, resumen, generatedAt = new Date(), 
       ensureSpace(7);
       columns.forEach((c) => text(c.value(item), c.x, 9.5, { align: c.align }));
       y += 6;
+      // Optional detail lines under the row (for example, what a category was spent on).
+      for (const detail of details ? details(item) : []) {
+        ensureSpace(5);
+        detail.forEach((c) => text(c.value, c.x, 8, { color: MUTED, align: c.align }));
+        y += 4.5;
+      }
+      if (details && details(item).length) y += 1.5;
     }
     y += 6;
   };
@@ -126,7 +133,13 @@ export function exportarBalancePdf({ report, resumen, generatedAt = new Date(), 
     { label: '%', x: right, align: 'right', value: (r) => percentLabel(r.porcentaje) },
   ];
   table('Ingresos por categoría', breakdown, resumen.ingresos_por_categoria || [], 'Sin ingresos este mes.');
-  table('Gastos por categoría', breakdown, resumen.gastos_por_categoria || [], 'Sin gastos este mes.');
+  const shorten = (value, max = 60) => (value.length > max ? `${value.slice(0, max - 3)}...` : value);
+  const spentOn = (r) => (Array.isArray(r.movimientos) ? r.movimientos : []).map((m) => [
+    { x: margin + 4, value: String(m.fecha || '').split('-').reverse().slice(0, 2).join('/') },
+    { x: margin + 18, value: shorten(String(m.descripcion || '')) },
+    { x: right - 22, align: 'right', value: money(m.monto) },
+  ]);
+  table('Gastos por categoría', breakdown, resumen.gastos_por_categoria || [], 'Sin gastos este mes.', spentOn);
   table('Gastos por método de pago', breakdown, resumen.gastos_por_metodo_pago || [], 'Sin gastos este mes.');
   table(
     'Vencimientos del mes',

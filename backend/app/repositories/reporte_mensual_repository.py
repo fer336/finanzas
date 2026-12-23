@@ -92,7 +92,10 @@ class ReporteMensualRepository:
             "saldo_final": saldo_inicial + ingresos - gastos,
             "cantidad_movimientos": int(cantidad or 0),
             "ingresos_por_categoria": self._por_categoria(usuario_id, moneda, desde, hasta, "ingreso", ingresos),
-            "gastos_por_categoria": self._por_categoria(usuario_id, moneda, desde, hasta, "gasto", gastos),
+            "gastos_por_categoria": self._con_movimientos(
+                self._por_categoria(usuario_id, moneda, desde, hasta, "gasto", gastos),
+                usuario_id, moneda, desde, hasta,
+            ),
             "gastos_por_metodo_pago": self._por_metodo(usuario_id, moneda, desde, hasta, gastos),
             "aportes_objetivos": Decimal(aportes),
             "vencimientos": vencimientos,
@@ -158,6 +161,33 @@ class ReporteMensualRepository:
             .all()
         )
         return _percentages([self._row(r, "Sin categoría") for r in rows], total)
+
+    def _con_movimientos(self, filas: List[dict], usuario_id, moneda, desde, hasta) -> List[dict]:
+        """Attach each expense category's movements of the month, largest first."""
+        monto = amount_in_currency()
+        movimientos = (
+            self._month_movements(usuario_id, moneda, desde, hasta)
+            .filter(Transaccion.tipo == "gasto")
+            .with_entities(
+                Transaccion.id,
+                Transaccion.categoria_id,
+                Transaccion.fecha_transaccion,
+                Transaccion.descripcion,
+                monto.label("monto"),
+            )
+            .order_by(monto.desc(), Transaccion.fecha_transaccion, Transaccion.id)
+            .all()
+        )
+        por_categoria = {}
+        for m in movimientos:
+            clave = str(m.categoria_id) if m.categoria_id else None
+            por_categoria.setdefault(clave, []).append({
+                "id": str(m.id),
+                "fecha": m.fecha_transaccion.isoformat() if m.fecha_transaccion else None,
+                "descripcion": m.descripcion or "Sin descripción",
+                "monto": Decimal(m.monto),
+            })
+        return [{**f, "movimientos": por_categoria.get(f["id"], [])} for f in filas]
 
     def _por_metodo(self, usuario_id, moneda, desde, hasta, total: Decimal) -> List[dict]:
         total_col = func.sum(amount_in_currency()).label("total")

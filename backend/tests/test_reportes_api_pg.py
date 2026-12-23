@@ -100,6 +100,8 @@ def test_closed_month_keeps_month_result_and_category_comparison(client, db, usu
     assert (ars["resultado_mes"], ars["tasa_ahorro"]) == (100.0, 25.0)
     assert ars["comparacion_mes_anterior"]["resultado_mes"] == -100.0
     assert ars["gastos_por_categoria"][0]["total_mes_anterior"] == 100.0
+    movimientos = ars["gastos_por_categoria"][0]["movimientos"]
+    assert [(m["fecha"], m["monto"]) for m in movimientos] == [("2026-11-05", 300.0)]
 
 
 def test_monthly_report_empty_month_lists_default_currency(client):

@@ -31,7 +31,7 @@ from app.repositories.reporte_mensual_repository import ReporteMensualRepository
 
 
 def add_tx(db, usuario, tipo, monto, fecha, moneda="ARS", monto_ars=None, categoria=None, metodo=None,
-           descripcion=None):
+           descripcion=None, tasa_cambio=None):
     signed = Decimal(str(monto)) if tipo == "ingreso" else -Decimal(str(monto))
     tx = Transaccion(
         id=uuid4(),
@@ -44,6 +44,7 @@ def add_tx(db, usuario, tipo, monto, fecha, moneda="ARS", monto_ars=None, catego
         categoria_id=categoria.id if categoria else None,
         metodo_pago_id=metodo.id if metodo else None,
         descripcion=descripcion,
+        tasa_cambio=Decimal(str(tasa_cambio)) if tasa_cambio is not None else Decimal("1"),
     )
     db.add(tx)
     db.flush()
@@ -139,7 +140,7 @@ def test_resumen_breakdowns_by_category_and_payment_method(db, usuario):
     efectivo = MetodoPago(id=uuid4(), nombre="Efectivo", color="#957fb8", usuario_id=usuario.id)
     db.add_all([comida, sueldo, efectivo])
     db.flush()
-    add_tx(db, usuario, "ingreso", 1000, date(2026, 11, 1), categoria=sueldo)
+    sueldo_tx = add_tx(db, usuario, "ingreso", 1000, date(2026, 11, 1), categoria=sueldo)
     super_tx = add_tx(db, usuario, "gasto", 300, date(2026, 11, 2), categoria=comida, metodo=efectivo,
                       descripcion="Supermercado")
     otro_tx = add_tx(db, usuario, "gasto", 100, date(2026, 11, 3))
@@ -147,15 +148,17 @@ def test_resumen_breakdowns_by_category_and_payment_method(db, usuario):
     r = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "ARS")
 
     assert r["ingresos_por_categoria"] == [
-        {"id": str(sueldo.id), "nombre": "Sueldo", "color": "#4e913f", "total": Decimal("1000"), "porcentaje": 100.0},
+        {"id": str(sueldo.id), "nombre": "Sueldo", "color": "#4e913f", "total": Decimal("1000"), "porcentaje": 100.0,
+         "movimientos": [{"id": str(sueldo_tx.id), "fecha": "2026-11-01", "descripcion": "Sin descripción",
+                          "monto": Decimal("1000"), "convertido_de": None}]},
     ]
     assert r["gastos_por_categoria"] == [
         {"id": str(comida.id), "nombre": "Comida", "color": "#e9444f", "total": Decimal("300"), "porcentaje": 75.0,
          "movimientos": [{"id": str(super_tx.id), "fecha": "2026-11-02", "descripcion": "Supermercado",
-                          "monto": Decimal("300")}]},
+                          "monto": Decimal("300"), "convertido_de": None}]},
         {"id": None, "nombre": "Sin categoría", "color": None, "total": Decimal("100"), "porcentaje": 25.0,
          "movimientos": [{"id": str(otro_tx.id), "fecha": "2026-11-03", "descripcion": "Sin descripción",
-                          "monto": Decimal("100")}]},
+                          "monto": Decimal("100"), "convertido_de": None}]},
     ]
     assert r["gastos_por_metodo_pago"] == [
         {"id": str(efectivo.id), "nombre": "Efectivo", "color": "#957fb8", "total": Decimal("300"), "porcentaje": 75.0},
@@ -380,10 +383,35 @@ def test_expense_categories_list_their_movements_largest_first_in_currency(db, u
     r = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "ARS")
 
     assert r["gastos_por_categoria"][0]["movimientos"] == [
-        {"id": str(grande.id), "fecha": "2026-11-02", "descripcion": "Supermercado", "monto": Decimal("300")},
-        {"id": str(chico.id), "fecha": "2026-11-05", "descripcion": "Kiosco", "monto": Decimal("50")},
+        {"id": str(grande.id), "fecha": "2026-11-02", "descripcion": "Supermercado", "monto": Decimal("300"),
+         "convertido_de": None},
+        {"id": str(chico.id), "fecha": "2026-11-05", "descripcion": "Kiosco", "monto": Decimal("50"),
+         "convertido_de": None},
     ]
 
     usd = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "USD")
     assert [m["descripcion"] for m in usd["gastos_por_categoria"][0]["movimientos"]] == ["Compra online"]
     assert usd["gastos_por_categoria"][0]["movimientos"][0]["monto"] == Decimal("20")
+
+
+def test_movements_converted_from_usd_say_so_with_their_rate(db, usuario):
+    otros = Categoria(id=uuid4(), nombre="Otros ingresos", tipo="ingreso", usuario_id=usuario.id)
+    db.add(otros)
+    db.flush()
+    convertido = add_tx(db, usuario, "ingreso", 600000, date(2026, 11, 3), categoria=otros,
+                        descripcion="Venta de dólares", tasa_cambio=1500)
+    add_tx(db, usuario, "ingreso", 200, date(2026, 11, 4), moneda="USD", monto_ars=290000, categoria=otros,
+           descripcion="Ahorro", tasa_cambio=1450)
+
+    ars = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "ARS")
+    usd = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "USD")
+
+    assert ars["ingresos_por_categoria"][0]["movimientos"] == [
+        {"id": str(convertido.id), "fecha": "2026-11-03", "descripcion": "Venta de dólares",
+         "monto": Decimal("600000"),
+         "convertido_de": {"moneda": "USD", "monto": Decimal("400.00"), "tasa": Decimal("1500")}},
+    ]
+    # Kept in dollars: listed in USD, never as a conversion.
+    assert [(m["monto"], m["convertido_de"]) for m in usd["ingresos_por_categoria"][0]["movimientos"]] == [
+        (Decimal("200"), None),
+    ]

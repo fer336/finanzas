@@ -62,6 +62,12 @@ function getTransactionAmount(t) {
   return Math.abs(parseFloat(t.monto_ars ?? t.monto ?? 0));
 }
 
+// Peso totals only include peso transactions: amounts kept in another
+// currency (for example USD) live in their own cash balance.
+function isPesoTransaction(t) {
+  return !t.moneda || String(t.moneda).toUpperCase() === 'ARS';
+}
+
 function getTransactionDate(t) {
   const raw = t.fecha_transaccion || t.fecha || t.created_at;
   if (!raw) return null;
@@ -89,8 +95,11 @@ export function useDashboardHomeData({
   balanceNeto: balanceNetoOverride = null,
   balanceDisponible: balanceDisponibleOverride = null,
   apartadoObjetivos: apartadoObjetivosOverride = null,
+  balanceUsd = null,
   mes = mesActualStr(),
 }) {
+  const transaccionesTodas = transactions;
+  transactions = transactions.filter(isPesoTransaction);
   const { formatAmount } = useAmountVisibility();
 
   // ── Período: mes seleccionado por el usuario en Inicio (selector de mes,
@@ -148,6 +157,9 @@ export function useDashboardHomeData({
   const usdEquivalent = usdRate
     ? `≈ USD ${Math.round(balanceDisponible / usdRate).toLocaleString('es-AR')}`
     : '≈ USD —';
+  const cajaUsd = typeof balanceUsd === 'number'
+    ? `Caja en USD: US$ ${formatAmount(balanceUsd, { decimals: 0, currency: false })}`
+    : null;
 
   const kpis = [
     {
@@ -182,9 +194,15 @@ export function useDashboardHomeData({
 
   // ── Movimientos recientes (últimos 5 DEL MES seleccionado; `transactions`
   // ya viene ordenado desc por fecha desde ModernMissionControl) ───────────
-  const movimientosRecientes = movimientosDelMes.slice(0, 5).map((t) => {
+  const movimientosRecientes = transaccionesTodas.filter((t) => {
+    const fecha = getTransactionDate(t);
+    return fecha && fecha.getMonth() === currentMonth && fecha.getFullYear() === currentYear;
+  }).slice(0, 5).map((t) => {
     const fecha = getTransactionDate(t);
     const esIngreso = t.tipo === 'ingreso';
+    const montoTexto = isPesoTransaction(t)
+      ? formatAmount(getTransactionAmount(t), { decimals: 0 })
+      : `${String(t.moneda).toUpperCase()} ${formatAmount(Math.abs(parseFloat(t.monto ?? 0)), { decimals: 0, currency: false })}`;
     return {
       id: t.id ?? t.Id,
       fechaMMDD: fecha
@@ -193,7 +211,7 @@ export function useDashboardHomeData({
       descripcion: t.descripcion || 'Sin descripción',
       categoria: t.categoria || 'Sin categoría',
       esIngreso,
-      montoFormatted: `${esIngreso ? '+' : '−'} ${formatAmount(getTransactionAmount(t), { decimals: 0 })}`,
+      montoFormatted: `${esIngreso ? '+' : '−'} ${montoTexto}`,
     };
   });
 
@@ -313,6 +331,7 @@ export function useDashboardHomeData({
     balanceDisponible,
     apartadoObjetivos,
     usdEquivalent,
+    cajaUsd,
     kpis,
     resultadoMes,
     movimientosRecientes,

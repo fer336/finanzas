@@ -3,7 +3,7 @@ Repository para Balance Inicial
 Maneja las operaciones CRUD de balances iniciales por mes y moneda
 """
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, func, case
+from sqlalchemy import and_, or_, func, case
 from typing import List, Optional
 from uuid import UUID
 from datetime import datetime, date
@@ -323,18 +323,29 @@ class BalanceInicialRepository:
         ultimo_dia = calendar.monthrange(anio, mes_num)[1]
         fecha_hasta = date(anio, mes_num, ultimo_dia)
 
+        # Each currency has its own cash balance: only transactions recorded in
+        # this currency count, using their original amount. Transactions without
+        # a currency are legacy pesos. monto_ars is only an ARS reference value.
+        moneda = moneda.upper()
+        monto_original = func.abs(func.coalesce(Transaccion.monto, Transaccion.monto_ars))
+        if moneda == "ARS":
+            filtro_moneda = or_(Transaccion.moneda.is_(None), func.upper(Transaccion.moneda) == "ARS")
+        else:
+            filtro_moneda = func.upper(Transaccion.moneda) == moneda
+
         query = self.db.query(
             func.coalesce(
-                func.sum(case((Transaccion.tipo == "ingreso", func.abs(Transaccion.monto_ars)), else_=0)),
+                func.sum(case((Transaccion.tipo == "ingreso", monto_original), else_=0)),
                 0,
             ),
             func.coalesce(
-                func.sum(case((Transaccion.tipo == "gasto", func.abs(Transaccion.monto_ars)), else_=0)),
+                func.sum(case((Transaccion.tipo == "gasto", monto_original), else_=0)),
                 0,
             ),
         ).filter(
             Transaccion.usuario_id == usuario_id,
             Transaccion.fecha_transaccion <= fecha_hasta,
+            filtro_moneda,
         )
         if fecha_desde:
             query = query.filter(Transaccion.fecha_transaccion >= fecha_desde)

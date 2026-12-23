@@ -16,7 +16,7 @@ Branch: `feat/report-all-currencies` (worktree `~/work/finanzas-worktrees/report
 ## Tasks
 
 - T1 S1,S2 backend: income categories carry `movimientos`; each movement has `convertido_de` (USD, amount, rate) — inline — done, uncommitted (83 backend tests pass).
-- T2 S4 PDF all currencies + conversion + sanitize — inline — RED written (5 failing), not implemented.
+- T2 S4 PDF all currencies + conversion + sanitize — inline — done, commit after c7d1c5c (30 report tests pass).
 - T3 S1,S2,S3 report view redesign (currency strip, collapsible Ingresos/Gastos lists, USD together) — inline — interim version (stacked USD section, income expandable) passing; redesign pending.
 - T4 S5 Movimientos cards in both currencies + Saldo card — inline — pending.
 - T5 S6 top nav "Más" + collapsible search at notebook widths; report arrow overlap — inline — pending.

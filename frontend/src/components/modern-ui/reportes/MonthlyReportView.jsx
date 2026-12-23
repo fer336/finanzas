@@ -265,10 +265,10 @@ const MonthlyReportView = ({
     </div>
   );
 
-  if (status === 'loading') return <div className="mx-auto max-w-[1100px]">{header}<ReportSkeleton /></div>;
+  if (status === 'loading') return <div className={`mx-auto max-w-[1100px] ${isMobile ? 'px-4 pt-3' : ''}`}>{header}<ReportSkeleton /></div>;
   if (status === 'error' || !report) {
     return (
-      <div className="mx-auto max-w-[1100px]">
+      <div className={`mx-auto max-w-[1100px] ${isMobile ? 'px-4 pt-3' : ''}`}>
         {header}
         <div className="rounded-[10px] border border-border bg-card p-5 text-sm text-foreground">
           <p>No pude cargar el reporte de {monthLabel(mes)}.{error ? ` ${error}` : ''}</p>
@@ -304,7 +304,7 @@ const MonthlyReportView = ({
   );
 
   return (
-    <div className="mx-auto max-w-[1100px] pb-6">
+    <div className={`mx-auto max-w-[1100px] pb-6 ${isMobile ? 'px-4 pt-3' : ''}`}>
       {header}
 
       {!isMobile && <div className="mb-5 flex flex-wrap items-center justify-end gap-3">{actions}</div>}

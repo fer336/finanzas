@@ -488,14 +488,14 @@ const ModernTransactionsView = ({
     setSelectedType(id);
   };
   const typeTabs = (
-    <div role="group" aria-label="Qué querés ver" className="flex gap-2 overflow-x-auto pb-1">
+    <div role="group" aria-label="Qué querés ver" className={isMobile ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-2'}>
       {tabDefs.map(tab => (
         <button
           key={tab.id}
           type="button"
           aria-pressed={tab.active}
           onClick={() => selectTab(tab.id)}
-          className={`flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-ring ${
+          className={`flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-ring ${
             tab.active
               ? 'border-primary bg-primary text-primary-foreground'
               : 'border-border bg-card text-foreground hover:bg-secondary'
@@ -588,7 +588,7 @@ const ModernTransactionsView = ({
           ))}
         </div>
       )}
-      <p role="status" className="mt-3 text-sm text-muted-foreground">{filtered.length} movimientos · {periodoTitle} · ARS</p>
+      <p role="status" className="mt-3 text-sm text-muted-foreground">{filtered.length} movimientos · {periodoTitle}</p>
     </div>
   );
 
@@ -626,7 +626,7 @@ const ModernTransactionsView = ({
               {periodoEyebrow}
             </div>
             <h1 className="text-[28px] font-semibold leading-tight text-foreground">Movimientos</h1>
-            <p className="mt-1 text-sm capitalize text-muted-foreground">{periodoTitle}</p>
+            <p className="mt-1 text-sm text-muted-foreground first-letter:uppercase">{periodoTitle}</p>
             <div className="mt-3">
               <HeaderActions compact />
             </div>
@@ -864,7 +864,7 @@ const ModernTransactionsView = ({
               {periodoEyebrow}
             </div>
             <h1 className="text-[28px] font-semibold leading-tight text-foreground">Movimientos</h1>
-            <p className="mt-1 text-sm capitalize text-muted-foreground">{periodoTitle}</p>
+            <p className="mt-1 text-sm text-muted-foreground first-letter:uppercase">{periodoTitle}</p>
           </div>
           <HeaderActions />
         </div>

@@ -31,10 +31,10 @@ def client(db, usuario, monkeypatch):
     app.dependency_overrides.clear()
 
 
-def tx(db, usuario, tipo, monto, fecha, moneda="ARS", categoria=None):
+def tx(db, usuario, tipo, monto, fecha, moneda="ARS", categoria=None, tasa_cambio=1):
     signed = Decimal(str(monto)) if tipo == "ingreso" else -Decimal(str(monto))
     db.add(Transaccion(id=uuid4(), usuario_id=usuario.id, tipo=tipo, monto=signed, moneda=moneda,
-                       monto_ars=signed, fecha_transaccion=fecha,
+                       monto_ars=signed, fecha_transaccion=fecha, tasa_cambio=Decimal(str(tasa_cambio)),
                        categoria_id=categoria.id if categoria else None))
     db.flush()
 
@@ -90,7 +90,7 @@ def test_closed_month_keeps_month_result_and_category_comparison(client, db, usu
     db.add(comida)
     db.flush()
     tx(db, usuario, "gasto", 100, date(2026, 10, 5), categoria=comida)
-    tx(db, usuario, "ingreso", 400, date(2026, 11, 1))
+    tx(db, usuario, "ingreso", 400, date(2026, 11, 1), tasa_cambio=2)
     tx(db, usuario, "gasto", 300, date(2026, 11, 5), categoria=comida)
     assert client.post("/api/v1/reportes/mensual/2026-10/cerrar").status_code == 200
     assert client.post("/api/v1/reportes/mensual/2026-11/cerrar").status_code == 200
@@ -102,6 +102,9 @@ def test_closed_month_keeps_month_result_and_category_comparison(client, db, usu
     assert ars["gastos_por_categoria"][0]["total_mes_anterior"] == 100.0
     movimientos = ars["gastos_por_categoria"][0]["movimientos"]
     assert [(m["fecha"], m["monto"]) for m in movimientos] == [("2026-11-05", 300.0)]
+    # A frozen month keeps conversion details as numbers.
+    convertido = ars["ingresos_por_categoria"][0]["movimientos"][0]["convertido_de"]
+    assert convertido == {"moneda": "USD", "monto": 200.0, "tasa": 2.0}
 
 
 def test_monthly_report_empty_month_lists_default_currency(client):

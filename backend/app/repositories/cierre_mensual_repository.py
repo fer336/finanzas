@@ -81,7 +81,7 @@ def _to_date(db: Session, value: DateLike) -> Optional[date]:
 # Snapshot (de)serialization: money is stored as strings to keep exact decimals.
 _MONEY_KEYS = {
     "saldo_inicial", "total_ingresos", "total_gastos", "saldo_final",
-    "aportes_objetivos", "total_vencimientos_pendientes", "total", "monto",
+    "aportes_objetivos", "total_vencimientos_pendientes", "total", "monto", "tasa",
 }
 
 

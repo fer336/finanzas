@@ -11,7 +11,7 @@ import KpiCard from '../common/KpiCard';
 import PillToggle from '../common/PillToggle';
 import { useAmountVisibility } from '../../../contexts/AmountVisibilityContext';
 import { useRefresh } from '../../../hooks/useRefresh';
-import { QUERY_KEYS } from '../../../hooks/useFinancialData';
+import { QUERY_KEYS, useBalanceNeto } from '../../../hooks/useFinancialData';
 import { useIsMobile } from '../../../hooks/use-mobile';
 import { normalizeDocumentPreviewUrl } from '../../../utils/documentPreviewUrl';
 import DocumentPreviewModal from '../pending-payments/DocumentPreviewModal';
@@ -296,17 +296,56 @@ const ModernTransactionsView = ({
     return acc;
   }, {}));
   const plain = (v) => formatAmount(v, { decimals: 0, currency: false });
-  const otrasMonedasLine = totalesOtrasMonedas.length > 0 && (
-    <p role="status" className="text-[13px] text-muted-foreground">
-      {totalesOtrasMonedas.map(([moneda, t]) => {
-        const saldo = t.ingresos - t.gastos;
-        return (
-          <span key={moneda} className="block">
-            {`${moneda}: ingresos ${plain(t.ingresos)} · gastos ${plain(t.gastos)} · balance ${saldo < 0 ? '−' : ''}${plain(Math.abs(saldo))}`}
-          </span>
-        );
-      })}
-    </p>
+  const signedPlain = (v) => `${v < 0 ? '−' : ''}${plain(Math.abs(v))}`;
+  // One extra line per other currency in each card: dollars never mix with pesos.
+  const otherLines = (pick) => totalesOtrasMonedas.map(([moneda, t]) => `${moneda} ${signedPlain(pick(t))}`);
+  const signedPesos = (v) => (v < 0 ? `− ${formatAmount(Math.abs(v), { decimals: 0 })}` : formatAmount(v, { decimals: 0 }));
+  // Accumulated balance per currency at the end of the period, the same figure as Reportes.
+  const saldoMes = viewMode === 'monthly'
+    ? selectedMonth
+    : `${currentYear}-${String(Math.max(...selectedMonths)).padStart(2, '0')}`;
+  const saldoArs = Number(useBalanceNeto(saldoMes, 'ARS').data?.balance_neto ?? 0);
+  const saldoUsd = Number(useBalanceNeto(saldoMes, 'USD').data?.balance_neto ?? 0);
+  const saldoLines = saldoUsd !== 0 || totalesOtrasMonedas.some(([m]) => m === 'USD')
+    ? [`USD ${signedPlain(saldoUsd)}`]
+    : [];
+  const renderKpis = (txLabel, gridClass) => (
+    <div className={gridClass}>
+      <KpiCard
+        kpiKey="ingresos"
+        label="Ingresos"
+        value={formatAmount(totales.ingresos, { decimals: 0 })}
+        secondary={otherLines((t) => t.ingresos)}
+        subtext={`${filteredPesos.filter(t => t.tipo === 'ingreso').length} ${txLabel}`}
+        borderColor="var(--success)"
+        valueColor="var(--success)"
+      />
+      <KpiCard
+        kpiKey="gastos"
+        label="Gastos"
+        value={formatAmount(totales.gastos, { decimals: 0 })}
+        secondary={otherLines((t) => t.gastos)}
+        subtext={`${filteredPesos.filter(t => t.tipo === 'gasto').length} ${txLabel}`}
+        borderColor="var(--destructive)"
+        valueColor="var(--destructive)"
+      />
+      <KpiCard
+        label="Balance"
+        value={signedPesos(balance)}
+        secondary={otherLines((t) => t.ingresos - t.gastos)}
+        subtext={`${filteredPesos.length} ${txLabel}`}
+        borderColor="var(--info)"
+        valueColor={balance >= 0 ? 'var(--success)' : 'var(--destructive)'}
+      />
+      <KpiCard
+        label="Saldo"
+        value={signedPesos(saldoArs)}
+        secondary={saldoLines}
+        subtext="Acumulado al cierre"
+        borderColor="var(--primary)"
+        valueColor="var(--foreground)"
+      />
+    </div>
   );
   const formatRowAmount = (t, monto) => (isPesoTransaction(t)
     ? formatAmount(monto, { decimals: 0 })
@@ -449,14 +488,14 @@ const ModernTransactionsView = ({
     setSelectedType(id);
   };
   const typeTabs = (
-    <div role="group" aria-label="Qué querés ver" className="flex gap-2 overflow-x-auto pb-1">
+    <div role="group" aria-label="Qué querés ver" className={isMobile ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-2'}>
       {tabDefs.map(tab => (
         <button
           key={tab.id}
           type="button"
           aria-pressed={tab.active}
           onClick={() => selectTab(tab.id)}
-          className={`flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-ring ${
+          className={`flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-ring ${
             tab.active
               ? 'border-primary bg-primary text-primary-foreground'
               : 'border-border bg-card text-foreground hover:bg-secondary'
@@ -549,7 +588,7 @@ const ModernTransactionsView = ({
           ))}
         </div>
       )}
-      <p role="status" className="mt-3 text-sm text-muted-foreground">{filtered.length} movimientos · {periodoTitle} · ARS</p>
+      <p role="status" className="mt-3 text-sm text-muted-foreground">{filtered.length} movimientos · {periodoTitle}</p>
     </div>
   );
 
@@ -587,7 +626,7 @@ const ModernTransactionsView = ({
               {periodoEyebrow}
             </div>
             <h1 className="text-[28px] font-semibold leading-tight text-foreground">Movimientos</h1>
-            <p className="mt-1 text-sm capitalize text-muted-foreground">{periodoTitle}</p>
+            <p className="mt-1 text-sm text-muted-foreground first-letter:uppercase">{periodoTitle}</p>
             <div className="mt-3">
               <HeaderActions compact />
             </div>
@@ -689,33 +728,7 @@ const ModernTransactionsView = ({
         ) : (
         <>
         {/* KPIs */}
-        <div className="grid grid-cols-3 gap-2 px-4 mb-4">
-          <KpiCard
-            kpiKey="ingresos"
-            label="Ingresos"
-            value={formatAmount(totales.ingresos, { decimals: 0 })}
-            subtext={`${filteredPesos.filter(t => t.tipo === 'ingreso').length} tx`}
-            borderColor="var(--success)"
-            valueColor="var(--success)"
-          />
-          <KpiCard
-            kpiKey="gastos"
-            label="Gastos"
-            value={formatAmount(totales.gastos, { decimals: 0 })}
-            subtext={`${filteredPesos.filter(t => t.tipo === 'gasto').length} tx`}
-            borderColor="var(--destructive)"
-            valueColor="var(--destructive)"
-          />
-          <KpiCard
-            label="Balance"
-            value={balance < 0 ? `− ${formatAmount(Math.abs(balance), { decimals: 0 })}` : formatAmount(balance, { decimals: 0 })}
-            subtext={`${filteredPesos.length} tx`}
-            borderColor="var(--info)"
-            valueColor={balance >= 0 ? 'var(--success)' : 'var(--destructive)'}
-          />
-        </div>
-
-        {otrasMonedasLine && <div className="px-4">{otrasMonedasLine}</div>}
+        {renderKpis('tx', 'mb-4 grid grid-cols-2 gap-2 px-4')}
 
         {porPagarCard && <div className="px-4">{porPagarCard}</div>}
 
@@ -851,7 +864,7 @@ const ModernTransactionsView = ({
               {periodoEyebrow}
             </div>
             <h1 className="text-[28px] font-semibold leading-tight text-foreground">Movimientos</h1>
-            <p className="mt-1 text-sm capitalize text-muted-foreground">{periodoTitle}</p>
+            <p className="mt-1 text-sm text-muted-foreground first-letter:uppercase">{periodoTitle}</p>
           </div>
           <HeaderActions />
         </div>
@@ -961,33 +974,7 @@ const ModernTransactionsView = ({
         {showPending ? pendingTabNode : (
         <>
         {/* ── KPIs del rango filtrado ── */}
-        <div className="mb-5 grid grid-cols-3 gap-3.5">
-          <KpiCard
-            kpiKey="ingresos"
-            label="Ingresos"
-            value={formatAmount(totales.ingresos, { decimals: 0 })}
-            subtext={`${filteredPesos.filter(t => t.tipo === 'ingreso').length} transacciones`}
-            borderColor="var(--success)"
-            valueColor="var(--success)"
-          />
-          <KpiCard
-            kpiKey="gastos"
-            label="Gastos"
-            value={formatAmount(totales.gastos, { decimals: 0 })}
-            subtext={`${filteredPesos.filter(t => t.tipo === 'gasto').length} transacciones`}
-            borderColor="var(--destructive)"
-            valueColor="var(--destructive)"
-          />
-          <KpiCard
-            label="Balance"
-            value={balance < 0 ? `− ${formatAmount(Math.abs(balance), { decimals: 0 })}` : formatAmount(balance, { decimals: 0 })}
-            subtext={`${filteredPesos.length} transacciones`}
-            borderColor="var(--info)"
-            valueColor={balance >= 0 ? 'var(--success)' : 'var(--destructive)'}
-          />
-        </div>
-
-        {otrasMonedasLine}
+        {renderKpis('transacciones', 'mb-5 grid grid-cols-2 gap-3.5 lg:grid-cols-4')}
 
         {porPagarCard}
 

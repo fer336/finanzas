@@ -18,7 +18,6 @@ const ModernReportesView = ({ onAddMovement }) => {
   const isMobile = useIsMobile();
   const queryClient = useQueryClient();
   const [mes, setMes] = useState(() => shiftMonth(currentMonth(), -1));
-  const [moneda, setMoneda] = useState('ARS');
   const [actionError, setActionError] = useState(null);
 
   const reportQuery = useQuery({
@@ -26,7 +25,8 @@ const ModernReportesView = ({ onAddMovement }) => {
     queryFn: () => apiServices.reportesMensualesApi.getMensual(mes),
   });
   const monedas = reportQuery.data?.monedas || [];
-  const monedaActiva = monedas.some((m) => m.moneda === moneda) ? moneda : monedas[0]?.moneda || 'ARS';
+  // Pesos lead the report (and its evolution chart); other currencies follow below.
+  const monedaActiva = monedas.some((m) => m.moneda === 'ARS') ? 'ARS' : monedas[0]?.moneda || 'ARS';
 
   const evolutionQuery = useQuery({
     queryKey: [EVOLUTION_KEY, mes, monedaActiva],
@@ -57,9 +57,9 @@ const ModernReportesView = ({ onAddMovement }) => {
   if (reportQuery.isPending) status = 'loading';
   else if (reportQuery.isError) status = 'error';
 
-  const handleExportPdf = async (resumen) => {
+  const handleExportPdf = async () => {
     const { exportarBalancePdf } = await import('./exportarBalancePdf');
-    exportarBalancePdf({ report: reportQuery.data, resumen });
+    exportarBalancePdf({ report: reportQuery.data, primera: monedaActiva });
   };
 
   return (
@@ -74,7 +74,6 @@ const ModernReportesView = ({ onAddMovement }) => {
       busy={closeMutation.isPending || reopenMutation.isPending}
       isMobile={isMobile}
       onChangeMonth={(m) => { setActionError(null); setMes(m); }}
-      onChangeCurrency={setMoneda}
       onCloseMonth={() => closeMutation.mutateAsync().catch(() => {})}
       onReopenMonth={() => reopenMutation.mutate()}
       onExportPdf={handleExportPdf}

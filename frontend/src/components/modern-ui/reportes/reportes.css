@@ -21,9 +21,15 @@
   min-width: 0;
 }
 
+/* Two currencies side by side: each result keeps the lead without crowding its panel. */
+.report-result-figure--compact {
+  font-size: 2.75rem;
+}
+
 @media (max-width: 767px) {
-  .report-result-figure {
-    font-size: 2.5rem;
+  .report-result-figure,
+  .report-result-figure--compact {
+    font-size: 2.25rem;
   }
 }
 

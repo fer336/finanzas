@@ -5,7 +5,7 @@ Monthly balance report (accountant-style, single entry, per currency).
     closing balance of month N = opening balance of month N+1
 """
 from decimal import Decimal
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 
 from sqlalchemy import func
@@ -30,6 +30,18 @@ from app.repositories.movimientos_mensuales import (
 )
 
 PAID_STATE = "pagado"
+
+
+def _conversion(moneda: str, monto: Decimal, tasa) -> Optional[dict]:
+    """USD converted to pesos when it was recorded.
+
+    Peso movements are stored with an exchange rate of 1; the transaction form stores the
+    rate the user typed when it converts dollars to pesos.
+    """
+    if moneda != DEFAULT_CURRENCY or tasa is None or Decimal(tasa) <= 1:
+        return None
+    tasa = Decimal(tasa)
+    return {"moneda": "USD", "monto": (monto / tasa).quantize(Decimal("0.01")), "tasa": tasa}
 
 
 def _percentages(rows: List[dict], total: Decimal) -> List[dict]:
@@ -91,10 +103,13 @@ class ReporteMensualRepository:
             "total_gastos": gastos,
             "saldo_final": saldo_inicial + ingresos - gastos,
             "cantidad_movimientos": int(cantidad or 0),
-            "ingresos_por_categoria": self._por_categoria(usuario_id, moneda, desde, hasta, "ingreso", ingresos),
+            "ingresos_por_categoria": self._con_movimientos(
+                self._por_categoria(usuario_id, moneda, desde, hasta, "ingreso", ingresos),
+                usuario_id, moneda, desde, hasta, "ingreso",
+            ),
             "gastos_por_categoria": self._con_movimientos(
                 self._por_categoria(usuario_id, moneda, desde, hasta, "gasto", gastos),
-                usuario_id, moneda, desde, hasta,
+                usuario_id, moneda, desde, hasta, "gasto",
             ),
             "gastos_por_metodo_pago": self._por_metodo(usuario_id, moneda, desde, hasta, gastos),
             "aportes_objetivos": Decimal(aportes),
@@ -162,17 +177,18 @@ class ReporteMensualRepository:
         )
         return _percentages([self._row(r, "Sin categoría") for r in rows], total)
 
-    def _con_movimientos(self, filas: List[dict], usuario_id, moneda, desde, hasta) -> List[dict]:
-        """Attach each expense category's movements of the month, largest first."""
+    def _con_movimientos(self, filas: List[dict], usuario_id, moneda, desde, hasta, tipo: str) -> List[dict]:
+        """Attach each category's movements of the month, largest first."""
         monto = amount_in_currency()
         movimientos = (
             self._month_movements(usuario_id, moneda, desde, hasta)
-            .filter(Transaccion.tipo == "gasto")
+            .filter(Transaccion.tipo == tipo)
             .with_entities(
                 Transaccion.id,
                 Transaccion.categoria_id,
                 Transaccion.fecha_transaccion,
                 Transaccion.descripcion,
+                Transaccion.tasa_cambio,
                 monto.label("monto"),
             )
             .order_by(monto.desc(), Transaccion.fecha_transaccion, Transaccion.id)
@@ -186,6 +202,7 @@ class ReporteMensualRepository:
                 "fecha": m.fecha_transaccion.isoformat() if m.fecha_transaccion else None,
                 "descripcion": m.descripcion or "Sin descripción",
                 "monto": Decimal(m.monto),
+                "convertido_de": _conversion(moneda, Decimal(m.monto), m.tasa_cambio),
             })
         return [{**f, "movimientos": por_categoria.get(f["id"], [])} for f in filas]
 

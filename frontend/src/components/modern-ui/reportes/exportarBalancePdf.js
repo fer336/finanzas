@@ -19,18 +19,34 @@ export function formatPdfMoney(amount, moneda, { sign = false } = {}) {
 }
 
 export function pdfFileName(mes, moneda) {
-  return `balance-${mes}-${moneda}.pdf`;
+  return moneda ? `balance-${mes}-${moneda}.pdf` : `balance-${mes}.pdf`;
 }
 
+// Helvetica in jsPDF only draws WinAnsi (Latin-1): drop anything else (emoji, symbols)
+// instead of printing garbage, and collapse the spaces left behind.
+export function pdfSafe(value) {
+  return Array.from(String(value ?? ''))
+    .filter((ch) => ch.codePointAt(0) <= 0xff)
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const CURRENCY_TITLES = { ARS: 'Pesos - ARS', USD: 'Dolares - USD' };
+
 /**
- * Builds the monthly balance PDF for one currency. Returns the jsPDF document;
- * saves it unless `save` is false (tests).
+ * Builds the monthly balance PDF with every currency of the report (`primera` first).
+ * Returns the jsPDF document; saves it unless `save` is false (tests).
  */
-export function exportarBalancePdf({ report, resumen, generatedAt = new Date(), save = true }) {
+export function exportarBalancePdf({ report, primera = 'ARS', generatedAt = new Date(), save = true }) {
   const pdf = new jsPDF('p', 'mm', 'a4');
   const { margin } = PAGE;
   const right = PAGE.width - margin;
-  const money = (v, opts) => formatPdfMoney(v, resumen.moneda, opts);
+  const monedas = [...(report.monedas || [])].sort(
+    (a, b) => Number(b.moneda === primera) - Number(a.moneda === primera),
+  );
+  const varias = monedas.length > 1;
+  let money = (v, opts) => formatPdfMoney(v, monedas[0]?.moneda || primera, opts);
   let y = margin;
 
   const ensureSpace = (needed) => {
@@ -43,7 +59,7 @@ export function exportarBalancePdf({ report, resumen, generatedAt = new Date(), 
     pdf.setFont('helvetica', bold ? 'bold' : 'normal');
     pdf.setFontSize(size);
     pdf.setTextColor(...color);
-    pdf.text(String(value), x, y, { align });
+    pdf.text(pdfSafe(value), x, y, { align });
   };
   const rule = (weight = 0.2) => {
     pdf.setDrawColor(...RULE);
@@ -55,13 +71,36 @@ export function exportarBalancePdf({ report, resumen, generatedAt = new Date(), 
   text('Balance mensual', margin, 10, { color: MUTED });
   text(report.estado === 'cerrado' ? 'Mes cerrado' : 'Mes abierto', right, 10, { color: MUTED, align: 'right' });
   y += 9;
-  text(`${monthLabel(report.mes)} - ${resumen.moneda}`, margin, 20, { bold: true });
+  text(varias ? monthLabel(report.mes) : `${monthLabel(report.mes)} - ${monedas[0].moneda}`, margin, 20, { bold: true });
   y += 4;
   pdf.setDrawColor(...PRIMARY);
   pdf.setLineWidth(0.6);
   pdf.line(margin, y, right, y);
   y += 10;
 
+  if (varias) {
+    // Every balance up front, so pesos and dollars are read together.
+    text('Saldo al terminar el mes', margin, 11, { bold: true });
+    y += 7;
+    for (const m of monedas) {
+      text(CURRENCY_TITLES[m.moneda] || m.moneda, margin, 10, { color: MUTED });
+      text(formatPdfMoney(m.saldo_final, m.moneda), right, 10, { align: 'right' });
+      y += 6;
+    }
+    y += 6;
+  }
+
+  monedas.forEach((resumen, index) => {
+    money = (v, opts) => formatPdfMoney(v, resumen.moneda, opts);
+    if (varias) {
+      if (index > 0) { pdf.addPage(); y = margin; }
+      text(CURRENCY_TITLES[resumen.moneda] || resumen.moneda, margin, 15, { bold: true });
+      y += 9;
+    }
+    section(resumen);
+  });
+
+  function section(resumen) {
   // Month result first: what came in, what went out and what was left.
   const rows = [
     ['Ingresos', money(resumen.total_ingresos, { sign: true })],
@@ -132,13 +171,21 @@ export function exportarBalancePdf({ report, resumen, generatedAt = new Date(), 
     { label: 'Monto', x: right - 22, align: 'right', value: (r) => money(r.total) },
     { label: '%', x: right, align: 'right', value: (r) => percentLabel(r.porcentaje) },
   ];
-  table('Ingresos por categoría', breakdown, resumen.ingresos_por_categoria || [], 'Sin ingresos este mes.');
   const shorten = (value, max = 60) => (value.length > max ? `${value.slice(0, max - 3)}...` : value);
-  const spentOn = (r) => (Array.isArray(r.movimientos) ? r.movimientos : []).map((m) => [
-    { x: margin + 4, value: String(m.fecha || '').split('-').reverse().slice(0, 2).join('/') },
-    { x: margin + 18, value: shorten(String(m.descripcion || '')) },
-    { x: right - 22, align: 'right', value: money(m.monto) },
-  ]);
+  const spentOn = (r) => (Array.isArray(r.movimientos) ? r.movimientos : []).flatMap((m) => {
+    const line = [
+      { x: margin + 4, value: String(m.fecha || '').split('-').reverse().slice(0, 2).join('/') },
+      { x: margin + 18, value: shorten(pdfSafe(m.descripcion)) },
+      { x: right - 22, align: 'right', value: money(m.monto) },
+    ];
+    if (!m.convertido_de) return [line];
+    const { moneda, monto, tasa } = m.convertido_de;
+    return [line, [{
+      x: margin + 18,
+      value: `Convertido de ${formatPdfMoney(monto, moneda)} a ${money(tasa)}`,
+    }]];
+  });
+  table('Ingresos por categoría', breakdown, resumen.ingresos_por_categoria || [], 'Sin ingresos este mes.', spentOn);
   table('Gastos por categoría', breakdown, resumen.gastos_por_categoria || [], 'Sin gastos este mes.', spentOn);
   table('Gastos por método de pago', breakdown, resumen.gastos_por_metodo_pago || [], 'Sin gastos este mes.');
   table(
@@ -155,6 +202,8 @@ export function exportarBalancePdf({ report, resumen, generatedAt = new Date(), 
   if (resumen.aportes_objetivos > 0) {
     ensureSpace(8);
     text(`Aportado a objetivos: ${money(resumen.aportes_objetivos)} (incluido en gastos).`, margin, 9, { color: MUTED });
+    y += 6;
+  }
   }
 
   // Footer on every page
@@ -166,6 +215,6 @@ export function exportarBalancePdf({ report, resumen, generatedAt = new Date(), 
     text(`Página ${page} de ${pages}`, right, 8, { color: MUTED, align: 'right' });
   }
 
-  if (save) pdf.save(pdfFileName(report.mes, resumen.moneda));
+  if (save) pdf.save(pdfFileName(report.mes, varias ? null : monedas[0]?.moneda));
   return pdf;
 }

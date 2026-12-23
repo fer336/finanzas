@@ -23,7 +23,20 @@ const resumen = {
   aportes_objetivos: 0,
   comparacion_mes_anterior: { mes: '2026-10', total_ingresos: 40, total_gastos: 50, saldo_final: 100, resultado_mes: -10, tasa_ahorro: -25 },
 };
-const report = { mes: '2026-11', estado: 'cerrado' };
+const report = { mes: '2026-11', estado: 'cerrado', monedas: [resumen] };
+const pesos = {
+  ...resumen, moneda: 'ARS', saldo_inicial: 1000, total_ingresos: 600000, total_gastos: 500, saldo_final: 600500,
+  ingresos_por_categoria: [{
+    id: 'o', nombre: 'Otros ingresos', total: 600000, porcentaje: 100,
+    movimientos: [{ id: 'c', fecha: '2026-11-03', descripcion: 'Venta USD', monto: 600000,
+      convertido_de: { moneda: 'USD', monto: 400, tasa: 1500 } }],
+  }],
+  gastos_por_categoria: [{
+    id: 'x', nombre: 'Ocio', total: 500, porcentaje: 100,
+    movimientos: [{ id: 'b', fecha: '2026-11-16', descripcion: 'Cerveza \u{1F37A}', monto: 500, convertido_de: null }],
+  }],
+  vencimientos: [],
+};
 
 describe('exportarBalancePdf', () => {
   it('formats amounts with an ASCII sign the PDF font can render', () => {
@@ -33,7 +46,7 @@ describe('exportarBalancePdf', () => {
   });
 
   it('leads with the month result and keeps the accumulated balance secondary', () => {
-    const content = exportarBalancePdf({ report, resumen, save: false }).output();
+    const content = exportarBalancePdf({ report, save: false }).output();
 
     for (const fragment of ['Resultado del mes', '+USD 20,00', 'Ahorro: 40% de los ingresos', 'Octubre: -USD 10,00', 'Saldo acumulado']) {
       expect(content).toContain(`(${fragment})`);
@@ -52,7 +65,7 @@ describe('exportarBalancePdf', () => {
         ],
       }],
     };
-    const content = exportarBalancePdf({ report, resumen: conDetalle, save: false }).output();
+    const content = exportarBalancePdf({ report: { ...report, monedas: [conDetalle] }, save: false }).output();
 
     for (const fragment of ['05/11', 'Supermercado', 'USD 20,00', '12/11', 'Kiosco', 'USD 10,00']) {
       expect(content).toContain(`(${fragment})`);
@@ -64,7 +77,7 @@ describe('exportarBalancePdf', () => {
   });
 
   it('writes the result, breakdowns and due payments, and saves with the month and currency', () => {
-    const pdf = exportarBalancePdf({ report, resumen, generatedAt: new Date(2026, 11, 2) });
+    const pdf = exportarBalancePdf({ report, generatedAt: new Date(2026, 11, 2) });
 
     const content = pdf.output();
     for (const fragment of [
@@ -74,5 +87,26 @@ describe('exportarBalancePdf', () => {
       expect(content).toContain(`(${fragment})`);
     }
     expect(saved).toEqual(['balance-2026-11-USD.pdf']);
+  });
+
+  it('puts every currency in one PDF, pesos first, with the balance of each', () => {
+    const content = exportarBalancePdf({
+      report: { ...report, monedas: [resumen, pesos] }, primera: 'ARS', save: false,
+    }).output();
+
+    for (const fragment of ['Noviembre 2026', 'Saldo al terminar el mes', 'ARS 600.500,00', 'USD 120,00',
+      'Pesos - ARS', 'Dolares - USD']) {
+      expect(content).toContain(`(${fragment})`);
+    }
+    expect(content.indexOf('(Pesos - ARS)')).toBeLessThan(content.indexOf('(Dolares - USD)'));
+    expect(pdfFileName('2026-11')).toBe('balance-2026-11.pdf');
+  });
+
+  it('says which pesos came from dollars and drops characters the PDF font cannot draw', () => {
+    const content = exportarBalancePdf({ report: { ...report, monedas: [pesos] }, save: false }).output();
+
+    expect(content).toContain('(Venta USD)');
+    expect(content).toContain('(Convertido de USD 400,00 a ARS 1.500,00)');
+    expect(content).toContain('(Cerveza)');
   });
 });

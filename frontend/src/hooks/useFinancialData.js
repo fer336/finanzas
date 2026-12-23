@@ -482,10 +482,10 @@ export const computeDashboardStats = (transactionsList = []) => {
 // ====== BALANCE NETO ======
 // Dinero real que el usuario debería tener a fin de un mes: ancla en el
 // balance inicial configurado más reciente + ingresos - gastos desde ahí.
-export const useBalanceNeto = (mes) => {
+export const useBalanceNeto = (mes, moneda = 'ARS') => {
   return useQuery({
-    queryKey: [QUERY_KEYS.balanceNeto, mes],
-    queryFn: () => apiServices.balanceInicialApi.getNeto(mes),
+    queryKey: [QUERY_KEYS.balanceNeto, mes, moneda],
+    queryFn: () => apiServices.balanceInicialApi.getNeto(mes, moneda),
     staleTime: 60 * 1000,
   });
 };

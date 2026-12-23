@@ -26,6 +26,16 @@ function proximaFechaVencimiento(fechaBase, frecuencia) {
   return buildRecurringPendingPaymentDates(fechaBase, null, frecuencia).fechavencimiento;
 }
 
+// USD amounts stay in dollars unless the user explicitly converts them to
+// pesos with an exchange rate of their choice.
+const USD_DEFAULTS = {
+  tipoDolar: 'blue', // dollar type used to suggest an exchange rate
+  convertirAPesos: false,
+  tipoCambio: '' // exchange rate typed by the user when converting
+};
+
+const formatArs = (value) => Number(value).toLocaleString('es-AR', { maximumFractionDigits: 2 });
+
 const ModernTransactionForm = ({ isOpen, onClose, onSuccess, editingTransaction }) => {
   const modalTitleId = useId();
   const [transactionType, setTransactionType] = useState('ingreso');
@@ -49,11 +59,7 @@ const ModernTransactionForm = ({ isOpen, onClose, onSuccess, editingTransaction 
     date: new Date().toISOString().split('T')[0],
     notes: '',
     archivoAdjunto: '', // URL of the attached file
-    // Fields for USD conversion
-    tipoDolar: 'blue', // dollar type (official, blue, mep, etc.)
-    montoUsd: '', // original amount in USD
-    cotizacionDolar: '', // dollar quote at the moment
-    montoArs: '' // amount converted to ARS
+    ...USD_DEFAULTS
   });
 
   const [showCreateCategory, setShowCreateCategory] = useState(false);
@@ -172,7 +178,8 @@ const ModernTransactionForm = ({ isOpen, onClose, onSuccess, editingTransaction 
             ? new Date(editingTransaction.fecha_transaccion).toISOString().split('T')[0]
             : new Date().toISOString().split('T')[0],
           notes: editingTransaction.notas || '',
-          archivoAdjunto: editingTransaction.archivo_adjunto || ''
+          archivoAdjunto: editingTransaction.archivo_adjunto || '',
+          ...USD_DEFAULTS
         });
       } else {
         setTransactionType('ingreso');
@@ -190,11 +197,7 @@ const ModernTransactionForm = ({ isOpen, onClose, onSuccess, editingTransaction 
           date: new Date().toISOString().split('T')[0],
           notes: '',
           archivoAdjunto: '',
-          // Fields for USD conversion
-          tipoDolar: 'blue',
-          montoUsd: '',
-          cotizacionDolar: '',
-          montoArs: ''
+          ...USD_DEFAULTS
         });
       }
     }
@@ -212,21 +215,19 @@ const ModernTransactionForm = ({ isOpen, onClose, onSuccess, editingTransaction 
     }
   };
 
-  // Effect to update conversion automatically
+  const getQuote = (tipoDolar) => {
+    const quote = cotizaciones.find(c => c.casa === tipoDolar);
+    const venta = parseFloat(quote?.venta);
+    return venta > 0 ? venta : null;
+  };
+
+  // Suggest the selected dollar quote as the exchange rate; the user can edit it.
   useEffect(() => {
-    if (formData.currency === 'USD' && formData.montoUsd && formData.tipoDolar) {
-      const cotizacionSeleccionada = cotizaciones.find(c => c.casa === formData.tipoDolar);
-      if (cotizacionSeleccionada) {
-        const montoEnPesos = dolarService.convertirUsdToArs(formData.montoUsd, cotizacionSeleccionada.venta);
-        setFormData(prev => ({
-          ...prev,
-          cotizacionDolar: cotizacionSeleccionada.venta,
-          montoArs: montoEnPesos,
-          amount: montoEnPesos
-        }));
-      }
-    }
-  }, [formData.montoUsd, formData.tipoDolar, cotizaciones, formData.currency]);
+    if (formData.currency !== 'USD' || !formData.convertirAPesos || formData.tipoCambio) return;
+    const venta = getQuote(formData.tipoDolar);
+    if (venta) setFormData(prev => ({ ...prev, tipoCambio: String(venta) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData.currency, formData.convertirAPesos, formData.tipoDolar, cotizaciones]);
 
   // Las monedas se cargan dinámicamente desde la API (ver useEffect)
 
@@ -251,7 +252,8 @@ const ModernTransactionForm = ({ isOpen, onClose, onSuccess, editingTransaction 
       esRecurrente: false, // 🔁 Reset recurrente
       frecuenciaRecurrente: 'mensual',
       date: new Date().toISOString().split('T')[0],
-      notes: ''
+      notes: '',
+      ...USD_DEFAULTS
     });
     setTransactionType('ingreso');
     setShowCreateCategory(false);
@@ -269,6 +271,10 @@ const ModernTransactionForm = ({ isOpen, onClose, onSuccess, editingTransaction 
     const amount = parseFloat(formData.amount);
     if (!formData.amount || isNaN(amount)) errors.amount = 'El monto es requerido';
     else if (amount <= 0) errors.amount = 'El monto debe ser mayor que cero. No se permiten valores negativos o cero.';
+    const esUsd = formData.currency === 'USD';
+    const convertir = esUsd && formData.convertirAPesos;
+    const tipoCambio = parseFloat(formData.tipoCambio);
+    if (convertir && !(tipoCambio > 0)) errors.exchangeRate = 'Ingresá un tipo de cambio mayor que cero.';
     setFieldErrors(errors);
     if (Object.keys(errors).length) {
       setFeedback('Revisá los campos marcados. Tus datos siguen en el formulario.');
@@ -281,20 +287,31 @@ const ModernTransactionForm = ({ isOpen, onClose, onSuccess, editingTransaction 
       setLoading(true);
       setFeedback('');
 
+      const signo = transactionType === 'gasto' ? -1 : 1;
+      const montoOriginal = Math.abs(amount);
+      // Without conversion the amount stays in its own currency; monto_ars is
+      // only a reference value (USD amount at the current quote, when known).
+      const referencia = esUsd && !convertir ? getQuote(formData.tipoDolar) : null;
+      const tasa = convertir ? tipoCambio : (referencia || 1);
+      const montoFinal = convertir ? Math.round(montoOriginal * tipoCambio * 100) / 100 : montoOriginal;
+      const montoArs = convertir || referencia ? Math.round(montoOriginal * tasa * 100) / 100 : montoOriginal;
+      const notaConversion = convertir ? `Convertido de USD ${montoOriginal} a un tipo de cambio de ${tipoCambio}` : '';
+      const notas = [formData.notes.trim(), notaConversion].filter(Boolean).join('\n');
+
       const transactionData = {
         descripcion: formData.description.trim(),
-        monto: transactionType === 'gasto' ? -Math.abs(parseFloat(formData.amount)) : Math.abs(parseFloat(formData.amount)),
-        moneda: formData.currency,
-        monto_ars: transactionType === 'gasto' ? -Math.abs(parseFloat(formData.amount)) : Math.abs(parseFloat(formData.amount)),
+        monto: signo * montoFinal,
+        moneda: convertir ? 'ARS' : formData.currency,
+        monto_ars: signo * montoArs,
         fecha_transaccion: formData.date,
         tipo: transactionType,
-        notas: formData.notes.trim(),
+        notas,
         categoria_id: formData.category || null,
         metodo_pago_id: formData.paymentMethod || null,
         objetivo_id: formData.objetivo || null, // 🎯 Incluir objetivo si existe
         es_aporte_objetivo: formData.esAporteObjetivo, // 🎯 Si suma o resta del objetivo
         es_credito: transactionType === 'gasto' ? formData.esCredito : false, // 💳 Solo para gastos
-        tasa_cambio: 1,
+        tasa_cambio: tasa,
         archivo_adjunto: formData.archivoAdjunto || ''
         // incluir_en_cuota_alimentaria: false, // DEPRECATED: Causing backend error
         // gasto_compartido: false, // DEPRECATED: Causing backend error
@@ -315,8 +332,8 @@ const ModernTransactionForm = ({ isOpen, onClose, onSuccess, editingTransaction 
           try {
             await pagosPendientesApi.create({
               nombre: formData.description.trim(),
-              monto: Math.abs(parseFloat(formData.amount)),
-              moneda: formData.currency,
+              monto: montoFinal,
+              moneda: transactionData.moneda,
               fechavencimiento: proximaFechaVencimiento(formData.date, formData.frecuenciaRecurrente),
               categorias_id: formData.category || null,
               notas: `Generado automáticamente desde el gasto "${formData.description.trim()}" (${formData.date})`,
@@ -509,9 +526,10 @@ const ModernTransactionForm = ({ isOpen, onClose, onSuccess, editingTransaction 
                       onChange={(e) => setFormData(prev => ({ ...prev, currency: e.target.value }))}
                       className={selectClassName}
                     >
-                      {currencies.map(currency => (
-                        <option key={currency.id || currency.codigo} value={currency.codigo}>
-                          {currency.codigo}
+                      {/* ARS and USD are always available, even without configured currencies */}
+                      {[...new Set(['ARS', 'USD', ...currencies.map(c => c.codigo), formData.currency].filter(Boolean))].map(codigo => (
+                        <option key={codigo} value={codigo}>
+                          {codigo}
                         </option>
                       ))}
                     </select>
@@ -534,32 +552,88 @@ const ModernTransactionForm = ({ isOpen, onClose, onSuccess, editingTransaction 
               </label>
             </div>
 
-            {formData.currency === 'USD' && (
-              <div className="space-y-3 rounded-sm border border-border bg-secondary p-4">
-                <div className="flex items-center gap-2 text-foreground">
-                  <DollarSign className="h-4 w-4 text-primary" />
-                  <span className="text-[13px] font-semibold">Conversión USD</span>
+            {formData.currency === 'USD' && (() => {
+              const quote = getQuote(formData.tipoDolar);
+              const tipoCambio = parseFloat(formData.tipoCambio);
+              const montoUsd = parseFloat(formData.amount);
+              const tipoDolarNombre = TIPOS_DOLAR[formData.tipoDolar]?.nombre || formData.tipoDolar;
+              return (
+                <div className="space-y-3 rounded-sm border border-border bg-secondary p-4">
+                  <div className="flex items-center gap-2 text-foreground">
+                    <DollarSign className="h-4 w-4 text-primary" />
+                    <span className="text-[13px] font-semibold">Dólares</span>
+                  </div>
+                  <label htmlFor="transaction-convert-to-ars" className="flex min-h-11 cursor-pointer items-center gap-3 text-[13px] text-foreground">
+                    <input
+                      id="transaction-convert-to-ars"
+                      type="checkbox"
+                      checked={formData.convertirAPesos}
+                      onChange={(e) => setFormData(prev => ({ ...prev, convertirAPesos: e.target.checked }))}
+                      className="h-4 w-4 accent-primary"
+                    />
+                    <span>Convertir a pesos</span>
+                  </label>
+                  {!formData.convertirAPesos ? (
+                    <div className="space-y-1 text-[12.5px]">
+                      <p className="text-foreground">Se suma a tu caja en USD.</p>
+                      <p className="font-mono text-muted-foreground">
+                        {loadingCotizaciones
+                          ? 'Cargando cotizaciones…'
+                          : quote
+                            ? `Referencia: 1 USD = $${formatArs(quote)} (${tipoDolarNombre})`
+                            : 'Sin cotización de referencia disponible.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <label htmlFor={fieldIds.exchangeType} className="block text-[12.5px] font-medium text-muted-foreground">
+                        <span className="mb-1.5 block">Tipo de dólar</span>
+                        <div className="relative">
+                          <select
+                            id={fieldIds.exchangeType}
+                            value={formData.tipoDolar}
+                            onChange={(e) => {
+                              const venta = getQuote(e.target.value);
+                              setFormData(prev => ({ ...prev, tipoDolar: e.target.value, tipoCambio: venta ? String(venta) : prev.tipoCambio }));
+                            }}
+                            className={selectClassName}
+                          >
+                            {Object.values(TIPOS_DOLAR).map(tipo => (
+                              <option key={tipo.id} value={tipo.id}>{tipo.nombre}</option>
+                            ))}
+                          </select>
+                          <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                        </div>
+                      </label>
+                      <div>
+                        <label htmlFor="transaction-exchangeRate" className="block text-[12.5px] font-medium text-muted-foreground">
+                          <span className="mb-1.5 block">Tipo de cambio</span>
+                          <input
+                            id="transaction-exchangeRate"
+                            {...errorAttributes('exchangeRate')}
+                            type="number"
+                            inputMode="decimal"
+                            name="tipoCambio"
+                            value={formData.tipoCambio}
+                            onChange={handleInputChange}
+                            placeholder="Pesos por dólar"
+                            step="0.01"
+                            min="0.01"
+                            className={`${fieldClassName} font-mono`}
+                          />
+                        </label>
+                        {renderFieldError('exchangeRate')}
+                      </div>
+                      <p className="font-mono text-[12.5px] font-semibold text-foreground md:col-span-2">
+                        {montoUsd > 0 && tipoCambio > 0
+                          ? `Se registran $${formatArs(montoUsd * tipoCambio)} ARS`
+                          : 'Ingresá el monto y el tipo de cambio para ver el total en pesos.'}
+                      </p>
+                    </div>
+                  )}
                 </div>
-                <div className="relative">
-                  <label htmlFor={fieldIds.exchangeType} className="sr-only">Tipo de dólar</label>
-                  <select
-                    id={fieldIds.exchangeType}
-                    value={formData.tipoDolar}
-                    onChange={(e) => setFormData(prev => ({ ...prev, tipoDolar: e.target.value }))}
-                    className={selectClassName}
-                  >
-                    {Object.values(TIPOS_DOLAR).map(tipo => (
-                      <option key={tipo.id} value={tipo.id}>{tipo.nombre}</option>
-                    ))}
-                  </select>
-                  <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                </div>
-                <div className="flex justify-between border-t border-muted pt-3 font-mono text-[12.5px]">
-                  <span className="text-muted-foreground">{loadingCotizaciones ? 'Cargando cotizaciones…' : `Cotización: $${formData.cotizacionDolar ?? ''}`}</span>
-                  <span className="font-semibold text-foreground">ARS: ${parseFloat(formData.montoArs || 0).toLocaleString('es-AR')}</span>
-                </div>
-              </div>
-            )}
+              );
+            })()}
           </section>
 
           <section className="space-y-4">

@@ -20,6 +20,9 @@ import PendingPaymentsTab from './PendingPaymentsTab';
 import { PENDING_PAYMENT_STATUS, derivePendingPaymentStatus } from '../../../utils/pendingPaymentStatus';
 import { formatCurrencyTotals, getUnpaidPayments, sumByCurrency } from '../../../utils/pendingPaymentSummary';
 
+// Movements without currency are legacy peso movements.
+const isPesoTransaction = (t) => !t.moneda || String(t.moneda).toUpperCase() === 'ARS';
+
 // ─── Constantes de meses ─────────────────────────────────────────────────────
 const MESES = [
   { key: 1,  label: 'Ene', fullLabel: 'Enero' },
@@ -271,7 +274,9 @@ const ModernTransactionsView = ({
   const paginated = sorted.slice((page - 1) * itemsPerPage, page * itemsPerPage);
 
   // ── Totales ──────────────────────────────────────────────────────────────
-  const totales = filtered.reduce(
+  // Peso totals only add peso movements; other currencies keep their own totals.
+  const filteredPesos = filtered.filter(isPesoTransaction);
+  const totales = filteredPesos.reduce(
     (acc, t) => {
       const m = Math.abs(t.monto || t.monto_ars || 0);
       if (t.tipo === 'ingreso') acc.ingresos += m;
@@ -281,6 +286,31 @@ const ModernTransactionsView = ({
     { ingresos: 0, gastos: 0 }
   );
   const balance = totales.ingresos - totales.gastos;
+  const totalesOtrasMonedas = Object.entries(filtered.reduce((acc, t) => {
+    if (isPesoTransaction(t)) return acc;
+    const moneda = String(t.moneda).toUpperCase();
+    const m = Math.abs(parseFloat(t.monto || 0));
+    acc[moneda] = acc[moneda] || { ingresos: 0, gastos: 0 };
+    if (t.tipo === 'ingreso') acc[moneda].ingresos += m;
+    else acc[moneda].gastos += m;
+    return acc;
+  }, {}));
+  const plain = (v) => formatAmount(v, { decimals: 0, currency: false });
+  const otrasMonedasLine = totalesOtrasMonedas.length > 0 && (
+    <p role="status" className="text-[13px] text-muted-foreground">
+      {totalesOtrasMonedas.map(([moneda, t]) => {
+        const saldo = t.ingresos - t.gastos;
+        return (
+          <span key={moneda} className="block">
+            {`${moneda}: ingresos ${plain(t.ingresos)} · gastos ${plain(t.gastos)} · balance ${saldo < 0 ? '−' : ''}${plain(Math.abs(saldo))}`}
+          </span>
+        );
+      })}
+    </p>
+  );
+  const formatRowAmount = (t, monto) => (isPesoTransaction(t)
+    ? formatAmount(monto, { decimals: 0 })
+    : `${String(t.moneda).toUpperCase()} ${plain(monto)}`);
 
   // ── Categorías disponibles (derivadas de las transacciones del período) ──
   const availableCategories = [...new Set(dateFiltered.map(t => getCategoryName(t)))].sort();
@@ -664,7 +694,7 @@ const ModernTransactionsView = ({
             kpiKey="ingresos"
             label="Ingresos"
             value={formatAmount(totales.ingresos, { decimals: 0 })}
-            subtext={`${filtered.filter(t => t.tipo === 'ingreso').length} tx`}
+            subtext={`${filteredPesos.filter(t => t.tipo === 'ingreso').length} tx`}
             borderColor="var(--success)"
             valueColor="var(--success)"
           />
@@ -672,18 +702,20 @@ const ModernTransactionsView = ({
             kpiKey="gastos"
             label="Gastos"
             value={formatAmount(totales.gastos, { decimals: 0 })}
-            subtext={`${filtered.filter(t => t.tipo === 'gasto').length} tx`}
+            subtext={`${filteredPesos.filter(t => t.tipo === 'gasto').length} tx`}
             borderColor="var(--destructive)"
             valueColor="var(--destructive)"
           />
           <KpiCard
             label="Balance"
             value={balance < 0 ? `− ${formatAmount(Math.abs(balance), { decimals: 0 })}` : formatAmount(balance, { decimals: 0 })}
-            subtext={`${filtered.length} tx`}
+            subtext={`${filteredPesos.length} tx`}
             borderColor="var(--info)"
             valueColor={balance >= 0 ? 'var(--success)' : 'var(--destructive)'}
           />
         </div>
+
+        {otrasMonedasLine && <div className="px-4">{otrasMonedasLine}</div>}
 
         {porPagarCard && <div className="px-4">{porPagarCard}</div>}
 
@@ -726,7 +758,7 @@ const ModernTransactionsView = ({
                     </div>
                     <div className="shrink-0 text-right">
                       <p className="whitespace-nowrap font-mono text-[13.5px] font-semibold" style={{ color: pillColor }}>
-                        {esIngreso ? '+' : '−'} {formatAmount(monto, { decimals: 0 })}
+                        {esIngreso ? '+' : '−'} {formatRowAmount(t, monto)}
                       </p>
                     </div>
                   </div>
@@ -934,7 +966,7 @@ const ModernTransactionsView = ({
             kpiKey="ingresos"
             label="Ingresos"
             value={formatAmount(totales.ingresos, { decimals: 0 })}
-            subtext={`${filtered.filter(t => t.tipo === 'ingreso').length} transacciones`}
+            subtext={`${filteredPesos.filter(t => t.tipo === 'ingreso').length} transacciones`}
             borderColor="var(--success)"
             valueColor="var(--success)"
           />
@@ -942,18 +974,20 @@ const ModernTransactionsView = ({
             kpiKey="gastos"
             label="Gastos"
             value={formatAmount(totales.gastos, { decimals: 0 })}
-            subtext={`${filtered.filter(t => t.tipo === 'gasto').length} transacciones`}
+            subtext={`${filteredPesos.filter(t => t.tipo === 'gasto').length} transacciones`}
             borderColor="var(--destructive)"
             valueColor="var(--destructive)"
           />
           <KpiCard
             label="Balance"
             value={balance < 0 ? `− ${formatAmount(Math.abs(balance), { decimals: 0 })}` : formatAmount(balance, { decimals: 0 })}
-            subtext={`${filtered.length} transacciones`}
+            subtext={`${filteredPesos.length} transacciones`}
             borderColor="var(--info)"
             valueColor={balance >= 0 ? 'var(--success)' : 'var(--destructive)'}
           />
         </div>
+
+        {otrasMonedasLine}
 
         {porPagarCard}
 
@@ -1032,7 +1066,7 @@ const ModernTransactionsView = ({
                         </Badge>
                       </td>
                       <td className="px-3.5 py-2.5 text-right font-mono font-semibold" style={{ color: pillColor }}>
-                        {esIngreso ? '+' : '−'} {formatAmount(monto, { decimals: 0 })}
+                        {esIngreso ? '+' : '−'} {formatRowAmount(t, monto)}
                       </td>
                       <td className="px-3.5 py-2.5">
                         <div className="flex justify-end gap-1">

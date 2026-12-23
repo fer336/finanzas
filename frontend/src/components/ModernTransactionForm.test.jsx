@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, cleanup } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ModernTransactionForm from './ModernTransactionForm';
 import api from '../services/api';
+import dolarService from '../services/dolarService';
 
 vi.mock('../services/api', () => ({ default: {
   transaccionesApi: { create: vi.fn(), update: vi.fn() },
@@ -52,6 +53,7 @@ beforeEach(() => {
   api.transaccionesApi.create.mockResolvedValue({ id: 'created' });
   api.transaccionesApi.update.mockResolvedValue({});
   api.pagosPendientesApi.create.mockResolvedValue({});
+  dolarService.getAllCotizaciones.mockResolvedValue([]);
   vi.spyOn(window, 'alert').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -158,14 +160,57 @@ describe('transaction progressive form', () => {
     await waitFor(() => expect(api.transaccionesApi.create).toHaveBeenCalledWith(payload));
   });
 
-  it('preserves USD selection and quote presentation in the persisted payload', async () => {
+  it('keeps USD amounts as dollars and stores the quote only as an ARS reference', async () => {
+    dolarService.getAllCotizaciones.mockResolvedValue([{ casa: 'blue', venta: 1450 }]);
     await open();
     fill();
     change('Moneda', 'USD');
-    expect(screen.getByText('Conversión USD')).toBeVisible();
-    expect(screen.getByLabelText('Tipo de dólar')).toHaveValue('blue');
+    expect(screen.getByText('Se suma a tu caja en USD.')).toBeVisible();
+    await screen.findByText(/1 USD = \$1\.450/);
     save();
-    await waitFor(() => expect(api.transaccionesApi.create).toHaveBeenCalledWith({ ...payload, moneda: 'USD' }));
+    await waitFor(() => expect(api.transaccionesApi.create).toHaveBeenCalledWith({
+      ...payload, moneda: 'USD', monto: 125, monto_ars: 181250, tasa_cambio: 1450,
+    }));
+  });
+
+  it('offers ARS and USD even when the user has no configured currencies', async () => {
+    api.monedasApi.getAll.mockResolvedValue([]);
+    await open({ editingTransaction: {
+      id: 'edit-usd', descripcion: 'Ahorro', monto: 200, tipo: 'ingreso', moneda: 'USD',
+      fecha_transaccion: '2026-12-21',
+    } });
+    const select = screen.getByLabelText('Moneda');
+    await waitFor(() => expect(select).toHaveValue('USD'));
+    expect([...select.options].map((o) => o.value)).toEqual(['ARS', 'USD']);
+    expect(screen.getByText('Se suma a tu caja en USD.')).toBeVisible();
+  });
+
+  it('converts USD to pesos with the exchange rate the user types', async () => {
+    dolarService.getAllCotizaciones.mockResolvedValue([{ casa: 'blue', venta: 1450 }]);
+    await open();
+    fill();
+    change('Moneda', 'USD');
+    fireEvent.click(screen.getByLabelText('Convertir a pesos'));
+    expect(screen.getByLabelText('Tipo de dólar')).toHaveValue('blue');
+    await waitFor(() => expect(screen.getByLabelText('Tipo de cambio')).toHaveValue(1450));
+    change('Tipo de cambio', '1500');
+    expect(screen.getByText(/Se registran \$187\.500 ARS/)).toBeVisible();
+    save();
+    await waitFor(() => expect(api.transaccionesApi.create).toHaveBeenCalledWith({
+      ...payload, moneda: 'ARS', monto: 187500, monto_ars: 187500, tasa_cambio: 1500,
+      notas: 'Convertido de USD 125 a un tipo de cambio de 1500',
+    }));
+  });
+
+  it('asks for a valid exchange rate before converting USD to pesos', async () => {
+    await open();
+    fill();
+    change('Moneda', 'USD');
+    fireEvent.click(screen.getByLabelText('Convertir a pesos'));
+    change('Tipo de cambio', '0');
+    save();
+    expect(await screen.findByText('Ingresá un tipo de cambio mayor que cero.')).toBeVisible();
+    expect(api.transaccionesApi.create).not.toHaveBeenCalled();
   });
 
   it('retains category creation errors inline and permits retry without submitting', async () => {

@@ -44,6 +44,22 @@ describe('ModernDashboard', () => {
     expect(screen.getByText('Trabajo')).toBeInTheDocument();
   });
 
+  it('separa los dólares de los totales en pesos y muestra la caja en USD', () => {
+    useBalanceNeto.mockImplementation((_mes, moneda) => ({
+      data: moneda === 'USD'
+        ? { balance_neto: 200, balance_disponible: 200, apartado_objetivos: 0 }
+        : { balance_neto: 9000, balance_disponible: 8000, apartado_objetivos: 1000 },
+    }));
+    const usdIncome = { id: 3, tipo: 'ingreso', monto: 200, moneda: 'USD', monto_ars: 290000, descripcion: 'Venta', categoria: 'Trabajo', fecha: `${month}-03T12:00:00` };
+    setup({ transactions: [...transactions, usdIncome] });
+    const summary = screen.getByRole('region', { name: 'Resumen financiero del período' });
+    expect(within(summary).getByText(/750/)).toBeInTheDocument();
+    expect(useBalanceNeto).toHaveBeenCalledWith(month, 'USD');
+    fireEvent.click(screen.getByText('Más seguimiento'));
+    fireEvent.click(screen.getByRole('button', { name: 'Acumulado' }));
+    expect(screen.getByText('Caja en USD: US$ 200')).toBeInTheDocument();
+  });
+
   it('conserva navegación, selector mensual y acción de creación', () => {
     const onNavigate = vi.fn();
     const onNewTransaction = vi.fn();

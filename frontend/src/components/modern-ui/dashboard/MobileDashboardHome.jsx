@@ -60,10 +60,11 @@ const MobileDashboardHome = ({
   const [balanceMode, setBalanceMode] = useState('mensual');
   const [donutMode, setDonutMode] = useState('gastos');
   const { isAmountVisible } = useAmountVisibility();
+  const { data: balanceUsdData } = useBalanceNeto(selectedMonth, 'USD');
   const { data: balanceNetoData } = useBalanceNeto(selectedMonth);
   const {
     formatAmount, periodoLabel, tituloMes, veredicto,
-    balanceDisponible, apartadoObjetivos, usdEquivalent, kpis, resultadoMes,
+    balanceDisponible, apartadoObjetivos, usdEquivalent, cajaUsd, kpis, resultadoMes,
     movimientosRecientes, categoriasOrdenadas, categoriasIngresosOrdenadas,
     evolucionMensual, totalPendiente, pendientesActivos,
     proximoVencimiento, proximoVencimientoLabel,
@@ -73,6 +74,7 @@ const MobileDashboardHome = ({
     balanceNeto: balanceNetoData?.balance_neto,
     balanceDisponible: balanceNetoData?.balance_disponible,
     apartadoObjetivos: balanceNetoData?.apartado_objetivos,
+    balanceUsd: balanceUsdData?.balance_neto,
     mes: selectedMonth,
   });
 
@@ -207,6 +209,7 @@ const MobileDashboardHome = ({
               <>
                 <p className="text-sm text-muted-foreground">{isAmountVisible ? usdEquivalent : '≈ USD ****'}</p>
                 {apartadoObjetivos > 0 && <p className="mt-1 text-sm text-muted-foreground">Apartado en objetivos: {amount(apartadoObjetivos)}</p>}
+                {cajaUsd && <p className="mt-1 text-sm font-medium text-foreground">{cajaUsd}</p>}
               </>
             )}
           </section>

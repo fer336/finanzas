@@ -37,7 +37,7 @@ const report = (over = {}) => ({
 
 function setup(props = {}) {
   const handlers = {
-    onChangeMonth: vi.fn(), onChangeCurrency: vi.fn(), onCloseMonth: vi.fn(), onReopenMonth: vi.fn(),
+    onChangeMonth: vi.fn(), onCloseMonth: vi.fn(), onReopenMonth: vi.fn(),
     onExportPdf: vi.fn(), onRetry: vi.fn(), onAddMovement: vi.fn(),
   };
   render(
@@ -88,10 +88,41 @@ describe('MonthlyReportView', () => {
     expect(within(saldo).getByText('ARS 1.200,00')).toBeInTheDocument();
   });
 
-  it('switches currency through tabs', () => {
-    const h = setup();
-    fireEvent.click(screen.getByRole('tab', { name: 'USD' }));
-    expect(h.onChangeCurrency).toHaveBeenCalledWith('USD');
+  it('shows every currency in the same report, without tabs', () => {
+    const usd = resumen({
+      moneda: 'USD', saldo_inicial: 0, total_ingresos: 400, total_gastos: 200, saldo_final: 200,
+      resultado_mes: 200, tasa_ahorro: 50, cantidad_movimientos: 2,
+      ingresos_por_categoria: [{ id: 'o', nombre: 'Ahorro', total: 400, porcentaje: 100 }],
+      gastos_por_categoria: [{ id: 'a', nombre: 'Auto', total: 200, porcentaje: 100,
+        movimientos: [{ id: 'u1', fecha: '2026-11-21', descripcion: 'Neumáticos', monto: 200, convertido_de: null }] }],
+      gastos_por_metodo_pago: [], vencimientos: [],
+    });
+    setup({ report: report({ monedas: [resumen(), usd] }) });
+
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    const saldos = screen.getByRole('group', { name: 'Saldo al terminar el mes por moneda' });
+    expect(saldos).toHaveTextContent('ARS 1.200,00');
+    expect(saldos).toHaveTextContent('USD 200,00');
+
+    const dolares = screen.getByRole('region', { name: 'En dólares (USD)' });
+    expect(dolares).toHaveTextContent('+USD 400,00');
+    expect(dolares).toHaveTextContent('−USD 200,00');
+    expect(dolares).toHaveTextContent('Resultado del mes');
+    fireEvent.click(within(dolares).getByRole('button', { name: 'Auto: ver en qué se gastó' }));
+    expect(within(dolares).getByRole('list', { name: 'Gastos de Auto' })).toHaveTextContent('Neumáticos');
+  });
+
+  it('marks movements converted from dollars with the rate used', () => {
+    setup({ report: report({ monedas: [resumen({
+      ingresos_por_categoria: [{ id: 's', nombre: 'Sueldo', total: 600000, porcentaje: 100,
+        movimientos: [{ id: 'm', fecha: '2026-11-03', descripcion: 'Venta de dólares', monto: 600000,
+          convertido_de: { moneda: 'USD', monto: 400, tasa: 1500 } }] }],
+    })] }) });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sueldo: ver de dónde vino' }));
+    const item = within(screen.getByRole('list', { name: 'Ingresos de Sueldo' })).getByRole('listitem');
+    expect(item).toHaveTextContent('Venta de dólares');
+    expect(item).toHaveTextContent('Convertido de USD 400,00 a ARS 1.500,00');
   });
 
   it('navigates months', () => {

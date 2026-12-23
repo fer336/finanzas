@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { Search, LogOut, Eye, EyeOff, Sun, Moon } from 'lucide-react';
+import { Search, LogOut, Eye, EyeOff, Sun, Moon, ChevronDown } from 'lucide-react';
 import Home from 'reicon-react/icons/Home';
 import ArrowSwapHorizontal2 from 'reicon-react/icons/ArrowSwapHorizontal2';
 import Calendar from 'reicon-react/icons/Calendar';
@@ -59,12 +59,14 @@ const NAV_ITEMS = [
     // a esas vistas puntuales — la pill sigue marcándose activa en esos casos.
     matches: ['inversiones', 'cedears', 'dollar', 'currency-management', 'monedas-full'],
     Icon: TrendUp2,
+    secondary: true,
   },
   {
     id: 'ajustes',
     label: 'Ajustes',
     view: 'ajustes',
     Icon: Settings,
+    secondary: true,
     // Se conservan los ids viejos por compatibilidad — si algo interno
     // todavía navega directo a esas vistas puntuales, la pill de Ajustes
     // sigue marcándose activa en esos casos.
@@ -81,6 +83,22 @@ const NAV_ITEMS = [
   },
 ];
 
+// Below this width the bar cannot hold every pill plus search and actions: the
+// secondary sections move to "Más" and the search collapses to an icon.
+const WIDE = 'min-[1600px]';
+const SECONDARY_ITEMS = NAV_ITEMS.filter((item) => item.secondary);
+
+function useDismiss(open, ref, close) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const handler = (event) => {
+      if (ref.current && !ref.current.contains(event.target)) close();
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [open, ref, close]);
+}
+
 const ModernTopNav = ({
   currentView,
   onNavigate,
@@ -96,18 +114,28 @@ const ModernTopNav = ({
 }) => {
   const [searchValue, setSearchValue] = useState('');
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [showMore, setShowMore] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const userMenuRef = useRef(null);
+  const moreRef = useRef(null);
+  const searchRef = useRef(null);
+  const compactSearchRef = useRef(null);
+  const closeUserMenu = useCallback(() => setShowUserMenu(false), []);
+  const closeMore = useCallback(() => setShowMore(false), []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
+  useDismiss(showUserMenu, userMenuRef, closeUserMenu);
+  useDismiss(showMore, moreRef, closeMore);
+  useDismiss(searchOpen && !searchValue, searchRef, closeSearch);
 
   useEffect(() => {
-    if (!showUserMenu) return;
-    const handler = (event) => {
-      if (userMenuRef.current && !userMenuRef.current.contains(event.target)) {
-        setShowUserMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [showUserMenu]);
+    if (searchOpen) compactSearchRef.current?.focus();
+  }, [searchOpen]);
+
+  const navigate = (view) => {
+    setShowMore(false);
+    onNavigate && onNavigate(view);
+  };
+  const moreActive = SECONDARY_ITEMS.some((item) => item.matches.includes(currentView));
 
   const handleSearchChange = (event) => {
     const value = event.target.value;
@@ -126,8 +154,7 @@ const ModernTopNav = ({
 
   return (
     <nav
-      className="kanagawa-card kanagawa-app-bar flex items-center"
-      style={{ padding: '14px 34px', gap: '26px' }}
+      className={`kanagawa-card kanagawa-app-bar flex items-center gap-4 px-5 py-[14px] ${WIDE}:gap-[26px] ${WIDE}:px-[34px]`}
     >
       {/* Wordmark */}
       <button
@@ -139,7 +166,7 @@ const ModernTopNav = ({
       </button>
 
       {/* Nav pills */}
-      <div className="flex items-center gap-1 text-[13.5px]">
+      <div className="flex min-w-0 items-center gap-1 text-[13.5px]">
         {NAV_ITEMS.map((item) => {
           const isActive = item.matches.includes(currentView);
           const Icon = item.Icon;
@@ -147,8 +174,9 @@ const ModernTopNav = ({
             <button
               key={item.id}
               type="button"
-              onClick={() => onNavigate && onNavigate(item.view)}
-              className={`flex items-center gap-1.5 rounded-full px-3.5 py-[7px] transition-colors duration-150 ${
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => navigate(item.view)}
+              className={`${item.secondary ? `hidden ${WIDE}:flex` : 'flex'} shrink-0 items-center gap-1.5 rounded-full px-3.5 py-[7px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 isActive
                   ? 'bg-primary font-semibold text-primary-foreground'
                   : 'text-secondary-foreground hover:bg-card-hover dark:text-muted-foreground'
@@ -169,14 +197,60 @@ const ModernTopNav = ({
             </button>
           );
         })}
+
+        <div className={`relative ${WIDE}:hidden`} ref={moreRef}>
+          <button
+            type="button"
+            aria-label="Más secciones"
+            aria-expanded={showMore}
+            aria-current={moreActive ? 'page' : undefined}
+            onClick={() => setShowMore((v) => !v)}
+            className={`flex shrink-0 items-center gap-1 rounded-full px-3.5 py-[7px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              moreActive
+                ? 'bg-primary font-semibold text-primary-foreground'
+                : 'text-secondary-foreground hover:bg-card-hover dark:text-muted-foreground'
+            }`}
+          >
+            Más
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none ${showMore ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+          {showMore && (
+            <div
+              role="group"
+              aria-label="Más secciones"
+              onKeyDown={(event) => { if (event.key === 'Escape') setShowMore(false); }}
+              className="kanagawa-card absolute left-0 top-full z-40 mt-2 flex w-52 flex-col overflow-hidden rounded-md py-1"
+            >
+              {SECONDARY_ITEMS.map((item) => {
+                const isActive = item.matches.includes(currentView);
+                const Icon = item.Icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => navigate(item.view)}
+                    className={`flex items-center gap-2.5 px-4 py-2.5 text-left text-[13.5px] transition-colors duration-150 hover:bg-card-hover focus-visible:bg-card-hover focus-visible:outline-none ${
+                      isActive ? 'font-semibold text-foreground' : 'text-secondary-foreground'
+                    }`}
+                  >
+                    <Icon size={16} color="var(--muted-foreground)" />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Right side: buscar + acción primaria + utilidades */}
       <div className="ml-auto flex shrink-0 items-center gap-2.5">
-        <div className="relative hidden lg:block">
+        <div className={`relative hidden ${WIDE}:block`}>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             type="text"
+            aria-label="Buscar movimientos"
             value={searchValue}
             onChange={handleSearchChange}
             placeholder="Buscar…"
@@ -184,10 +258,38 @@ const ModernTopNav = ({
           />
         </div>
 
+        <div className={`relative ${WIDE}:hidden`} ref={searchRef}>
+          {searchOpen || searchValue ? (
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                ref={compactSearchRef}
+                type="text"
+                aria-label="Buscar movimientos"
+                value={searchValue}
+                onChange={handleSearchChange}
+                onKeyDown={(event) => { if (event.key === 'Escape') setSearchOpen(false); }}
+                placeholder="Buscar…"
+                className="w-40 rounded-sm border border-border bg-secondary py-[7px] pl-9 pr-3 font-mono text-[12px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              aria-label="Buscar"
+              title="Buscar"
+              onClick={() => setSearchOpen(true)}
+              className="kanagawa-interactive rounded-sm border border-border bg-secondary p-2 text-muted-foreground hover:bg-card-hover hover:text-foreground"
+            >
+              <Search className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
         <button
           type="button"
           onClick={onNewTransaction}
-          className="kanagawa-button-primary px-[15px] py-[8px] text-[13px] font-semibold transition-colors duration-150"
+          className="kanagawa-button-primary shrink-0 whitespace-nowrap px-[15px] py-[8px] text-[13px] font-semibold transition-colors duration-150"
         >
           + Nuevo
         </button>

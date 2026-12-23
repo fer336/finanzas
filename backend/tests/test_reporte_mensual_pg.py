@@ -30,7 +30,8 @@ from app.repositories.balance_inicial_repository import BalanceInicialRepository
 from app.repositories.reporte_mensual_repository import ReporteMensualRepository  # noqa: E402
 
 
-def add_tx(db, usuario, tipo, monto, fecha, moneda="ARS", monto_ars=None, categoria=None, metodo=None):
+def add_tx(db, usuario, tipo, monto, fecha, moneda="ARS", monto_ars=None, categoria=None, metodo=None,
+           descripcion=None):
     signed = Decimal(str(monto)) if tipo == "ingreso" else -Decimal(str(monto))
     tx = Transaccion(
         id=uuid4(),
@@ -42,6 +43,7 @@ def add_tx(db, usuario, tipo, monto, fecha, moneda="ARS", monto_ars=None, catego
         fecha_transaccion=fecha,
         categoria_id=categoria.id if categoria else None,
         metodo_pago_id=metodo.id if metodo else None,
+        descripcion=descripcion,
     )
     db.add(tx)
     db.flush()
@@ -138,8 +140,9 @@ def test_resumen_breakdowns_by_category_and_payment_method(db, usuario):
     db.add_all([comida, sueldo, efectivo])
     db.flush()
     add_tx(db, usuario, "ingreso", 1000, date(2026, 11, 1), categoria=sueldo)
-    add_tx(db, usuario, "gasto", 300, date(2026, 11, 2), categoria=comida, metodo=efectivo)
-    add_tx(db, usuario, "gasto", 100, date(2026, 11, 3))
+    super_tx = add_tx(db, usuario, "gasto", 300, date(2026, 11, 2), categoria=comida, metodo=efectivo,
+                      descripcion="Supermercado")
+    otro_tx = add_tx(db, usuario, "gasto", 100, date(2026, 11, 3))
 
     r = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "ARS")
 
@@ -147,8 +150,12 @@ def test_resumen_breakdowns_by_category_and_payment_method(db, usuario):
         {"id": str(sueldo.id), "nombre": "Sueldo", "color": "#4e913f", "total": Decimal("1000"), "porcentaje": 100.0},
     ]
     assert r["gastos_por_categoria"] == [
-        {"id": str(comida.id), "nombre": "Comida", "color": "#e9444f", "total": Decimal("300"), "porcentaje": 75.0},
-        {"id": None, "nombre": "Sin categoría", "color": None, "total": Decimal("100"), "porcentaje": 25.0},
+        {"id": str(comida.id), "nombre": "Comida", "color": "#e9444f", "total": Decimal("300"), "porcentaje": 75.0,
+         "movimientos": [{"id": str(super_tx.id), "fecha": "2026-11-02", "descripcion": "Supermercado",
+                          "monto": Decimal("300")}]},
+        {"id": None, "nombre": "Sin categoría", "color": None, "total": Decimal("100"), "porcentaje": 25.0,
+         "movimientos": [{"id": str(otro_tx.id), "fecha": "2026-11-03", "descripcion": "Sin descripción",
+                          "monto": Decimal("100")}]},
     ]
     assert r["gastos_por_metodo_pago"] == [
         {"id": str(efectivo.id), "nombre": "Efectivo", "color": "#957fb8", "total": Decimal("300"), "porcentaje": 75.0},
@@ -358,3 +365,25 @@ def test_opening_balance_before_a_closed_month_is_locked(db, usuario):
 
     with pytest.raises(MesCerradoError, match="depende de un mes cerrado"):
         BalanceInicialRepository(db).upsert(usuario.id, BalanceInicialCreate(mes="2026-08", moneda="ARS", monto=5))
+
+
+def test_expense_categories_list_their_movements_largest_first_in_currency(db, usuario):
+    comida = Categoria(id=uuid4(), nombre="Comida", tipo="gasto", color="#e9444f", usuario_id=usuario.id)
+    db.add(comida)
+    db.flush()
+    chico = add_tx(db, usuario, "gasto", 50, date(2026, 11, 5), categoria=comida, descripcion="Kiosco")
+    grande = add_tx(db, usuario, "gasto", 300, date(2026, 11, 2), categoria=comida, descripcion="Supermercado")
+    add_tx(db, usuario, "gasto", 20, date(2026, 11, 4), moneda="USD", monto_ars=29000, categoria=comida,
+           descripcion="Compra online")
+    add_tx(db, usuario, "gasto", 70, date(2026, 10, 30), categoria=comida, descripcion="Mes anterior")
+
+    r = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "ARS")
+
+    assert r["gastos_por_categoria"][0]["movimientos"] == [
+        {"id": str(grande.id), "fecha": "2026-11-02", "descripcion": "Supermercado", "monto": Decimal("300")},
+        {"id": str(chico.id), "fecha": "2026-11-05", "descripcion": "Kiosco", "monto": Decimal("50")},
+    ]
+
+    usd = ReporteMensualRepository(db).calcular_resumen_mensual(usuario.id, "2026-11", "USD")
+    assert [m["descripcion"] for m in usd["gastos_por_categoria"][0]["movimientos"]] == ["Compra online"]
+    assert usd["gastos_por_categoria"][0]["movimientos"][0]["monto"] == Decimal("20")

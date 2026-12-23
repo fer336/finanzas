@@ -154,6 +154,33 @@ describe('MonthlyReportView', () => {
     expect(screen.getByRole('table', { name: 'Vencimientos del mes' })).toHaveTextContent('Pendiente');
   });
 
+  it('expands an expense category to show what the money went to', () => {
+    const movimientos = [
+      { id: 'm1', fecha: '2026-11-05', descripcion: 'Supermercado', monto: 200 },
+      { id: 'm2', fecha: '2026-11-12', descripcion: 'Verdulería', monto: 100 },
+    ];
+    setup({ report: report({ monedas: [resumen({
+      gastos_por_categoria: [{ id: 'c', nombre: 'Comida', color: '#e9444f', total: 300, porcentaje: 100, total_mes_anterior: 350, movimientos }],
+    })] }) });
+    const toggle = screen.getByRole('button', { name: 'Comida: ver en qué se gastó' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('list', { name: 'Gastos de Comida' })).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const items = within(screen.getByRole('list', { name: 'Gastos de Comida' })).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('05/11');
+    expect(items[0]).toHaveTextContent('Supermercado');
+    expect(items[0]).toHaveTextContent('ARS 200,00');
+    expect(items[1]).toHaveTextContent('Verdulería');
+
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('list', { name: 'Gastos de Comida' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Sueldo: ver/ })).not.toBeInTheDocument();
+  });
+
   it('exports the PDF', () => {
     const h = setup();
     fireEvent.click(screen.getByRole('button', { name: 'Descargar PDF' }));

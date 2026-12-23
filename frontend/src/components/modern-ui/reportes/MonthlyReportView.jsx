@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import PropTypes from 'prop-types';
-import { ChevronLeft, ChevronRight, Download, Lock, Unlock } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Download, Lock, Unlock } from 'lucide-react';
 import { useAmountVisibility } from '../../../contexts/AmountVisibilityContext';
 import { BalanceWaterfall, EvolutionChart } from './ReportCharts';
 import {
@@ -192,9 +192,20 @@ function ChangeCell({ row, compare }) {
   );
 }
 
+function shortDate(fecha) {
+  const [, mm, dd] = String(fecha || '').split('-');
+  return dd && mm ? `${dd}/${mm}` : '';
+}
+
 function BreakdownTable({ title, rows, moneda, formatAmount, emptyText, compare = false, isMobile }) {
   const hasCompare = compare && rows.some((r) => r.total_mes_anterior !== undefined);
   const columns = 2 + (isMobile ? 0 : 1) + (hasCompare ? 1 : 0);
+  const [expanded, setExpanded] = useState(() => new Set());
+  const toggle = (key) => setExpanded((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
   return (
     <div className="min-w-0">
       <table aria-label={title} className="w-full border-collapse text-sm">
@@ -215,19 +226,61 @@ function BreakdownTable({ title, rows, moneda, formatAmount, emptyText, compare 
           {rows.length === 0 && (
             <tr><td colSpan={columns} className="py-3 text-[13.5px] italic text-muted-foreground">{emptyText}</td></tr>
           )}
-          {rows.map((r) => (
-            <tr key={r.id ?? r.nombre} className="border-t border-[var(--divider)]">
-              <td className="py-2 pr-3">
-                <span className="flex items-center gap-2 text-foreground">
-                  <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: r.color || 'var(--muted-foreground)' }} />
-                  {r.nombre}
-                </span>
-              </td>
-              <td className="whitespace-nowrap py-2 pr-3 text-right font-mono tabular-nums text-foreground">{formatMoney(r.total, moneda, formatAmount)}</td>
-              {!isMobile && <td className="py-2 text-right font-mono tabular-nums text-muted-foreground">{percentLabel(r.porcentaje)}</td>}
-              {hasCompare && <ChangeCell row={r} compare />}
-            </tr>
-          ))}
+          {rows.map((r) => {
+            const key = r.id ?? r.nombre;
+            // Rows from months closed before the detail existed have no movements.
+            const movimientos = Array.isArray(r.movimientos) ? r.movimientos : [];
+            const canExpand = movimientos.length > 0;
+            const isOpen = canExpand && expanded.has(key);
+            const detailId = `detalle-${title}-${key}`.replace(/\s+/g, '-');
+            const label = (
+              <span className="flex items-center gap-2 text-foreground">
+                <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: r.color || 'var(--muted-foreground)' }} />
+                {r.nombre}
+                {canExpand && (
+                  <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`} />
+                )}
+              </span>
+            );
+            return (
+              <Fragment key={key}>
+                <tr className="border-t border-[var(--divider)]">
+                  <td className="py-2 pr-3">
+                    {canExpand ? (
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        aria-controls={isOpen ? detailId : undefined}
+                        aria-label={`${r.nombre}: ver en qué se gastó`}
+                        onClick={() => toggle(key)}
+                        className="-mx-1 rounded px-1 text-left hover:bg-[var(--card-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {label}
+                      </button>
+                    ) : label}
+                  </td>
+                  <td className="whitespace-nowrap py-2 pr-3 text-right font-mono tabular-nums text-foreground">{formatMoney(r.total, moneda, formatAmount)}</td>
+                  {!isMobile && <td className="py-2 text-right font-mono tabular-nums text-muted-foreground">{percentLabel(r.porcentaje)}</td>}
+                  {hasCompare && <ChangeCell row={r} compare />}
+                </tr>
+                {isOpen && (
+                  <tr id={detailId}>
+                    <td colSpan={columns} className="pb-3 pl-5 pr-3">
+                      <ul aria-label={`Gastos de ${r.nombre}`} className="flex flex-col gap-1 text-[13px]">
+                        {movimientos.map((m) => (
+                          <li key={m.id} className="flex items-baseline gap-3 text-muted-foreground">
+                            <span className="w-11 shrink-0 font-mono tabular-nums">{shortDate(m.fecha)}</span>
+                            <span className="min-w-0 flex-1 truncate text-foreground">{m.descripcion}</span>
+                            <span className="whitespace-nowrap font-mono tabular-nums text-foreground">{formatMoney(m.monto, moneda, formatAmount)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
         </tbody>
       </table>
     </div>

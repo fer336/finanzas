@@ -41,6 +41,28 @@ describe('exportarBalancePdf', () => {
     expect(content.indexOf('(Resultado del mes)')).toBeLessThan(content.indexOf('(Saldo acumulado)'));
   });
 
+  it('lists under each expense category what the money went to', () => {
+    const conDetalle = {
+      ...resumen,
+      gastos_por_categoria: [{
+        id: 'c', nombre: 'Comida', total: 30, porcentaje: 100,
+        movimientos: [
+          { id: 'm1', fecha: '2026-11-05', descripcion: 'Supermercado', monto: 20 },
+          { id: 'm2', fecha: '2026-11-12', descripcion: 'Kiosco', monto: 10 },
+        ],
+      }],
+    };
+    const content = exportarBalancePdf({ report, resumen: conDetalle, save: false }).output();
+
+    for (const fragment of ['05/11', 'Supermercado', 'USD 20,00', '12/11', 'Kiosco', 'USD 10,00']) {
+      expect(content).toContain(`(${fragment})`);
+    }
+    const comida = content.indexOf('(Comida)');
+    expect(comida).toBeLessThan(content.indexOf('(Supermercado)'));
+    expect(content.indexOf('(Supermercado)')).toBeLessThan(content.indexOf('(Kiosco)'));
+    expect(content.indexOf('(Kiosco)')).toBeLessThan(content.indexOf('(Gastos por m'));
+  });
+
   it('writes the result, breakdowns and due payments, and saves with the month and currency', () => {
     const pdf = exportarBalancePdf({ report, resumen, generatedAt: new Date(2026, 11, 2) });
 

@@ -20,7 +20,9 @@ vi.mock('../../../contexts/AmountVisibilityContext', () => ({
   useAmountVisibility: () => ({
     isAmountVisible: true,
     toggleAmountVisibility: vi.fn(),
-    formatAmount: (value) => `$${Number(value).toLocaleString('es-AR')}`,
+    formatAmount: (value, opts = {}) => (opts.currency === false
+      ? Number(value).toLocaleString('es-AR')
+      : `$${Number(value).toLocaleString('es-AR')}`),
   }),
 }));
 
@@ -48,6 +50,22 @@ describe('ModernTransactionsView document actions', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it('keeps peso totals in pesos and shows other currencies apart', () => {
+    const records = [
+      transactionBase,
+      { ...transactionBase, id: 2, descripcion: 'Salario', tipo: 'ingreso', categoria: 'Trabajo', monto: 5000, moneda: 'ARS' },
+      { ...transactionBase, id: 3, descripcion: 'Ahorro', tipo: 'ingreso', categoria: 'Trabajo', monto: 400, monto_ars: 580000, moneda: 'USD' },
+      { ...transactionBase, id: 4, descripcion: 'Compra', tipo: 'gasto', categoria: 'Varios', monto: 150, monto_ars: 217500, moneda: 'USD' },
+    ];
+    render(<ModernTransactionsView transactions={records} />);
+    const kpi = (label) => screen.getByText(label, { selector: 'div' }).parentElement;
+    expect(within(kpi('Ingresos')).getByText('$5.000')).toBeInTheDocument();
+    expect(within(kpi('Gastos')).getByText('$1.200')).toBeInTheDocument();
+    expect(within(kpi('Balance')).getByText('$3.800')).toBeInTheDocument();
+    expect(screen.getByText('USD: ingresos 400 · gastos 150 · balance 250')).toBeInTheDocument();
+    expect(screen.getByText(/\+\s*USD 400/)).toBeInTheDocument();
   });
 
   it('discloses filters, removes individual chips and sorts supplied records', () => {

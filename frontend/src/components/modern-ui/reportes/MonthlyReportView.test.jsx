@@ -65,7 +65,7 @@ describe('MonthlyReportView', () => {
 
   it('compares income, expenses and savings with the previous month', () => {
     setup();
-    const figures = screen.getByRole('list', { name: 'Ingresos, gastos y ahorro de Noviembre 2026' });
+    const figures = screen.getByRole('list', { name: 'Ingresos, gastos y ahorro de Noviembre 2026 en ARS' });
     expect(within(figures).getByText('+ARS 500,00')).toBeInTheDocument();
     expect(within(figures).getByText('+25% contra octubre')).toBeInTheDocument();
     expect(within(figures).getByText('−ARS 300,00')).toBeInTheDocument();
@@ -100,16 +100,16 @@ describe('MonthlyReportView', () => {
     setup({ report: report({ monedas: [resumen(), usd] }) });
 
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    const saldos = screen.getByRole('group', { name: 'Saldo al terminar el mes por moneda' });
-    expect(saldos).toHaveTextContent('ARS 1.200,00');
-    expect(saldos).toHaveTextContent('USD 200,00');
-
-    const dolares = screen.getByRole('region', { name: 'En dólares (USD)' });
+    expect(screen.getByRole('group', { name: 'Saldo acumulado en ARS' })).toHaveTextContent('ARS 1.200,00');
+    const dolares = screen.getByRole('group', { name: 'Resultado de Noviembre 2026 en USD' });
+    expect(dolares).toHaveTextContent('+USD 200,00');
     expect(dolares).toHaveTextContent('+USD 400,00');
     expect(dolares).toHaveTextContent('−USD 200,00');
-    expect(dolares).toHaveTextContent('Resultado del mes');
-    fireEvent.click(within(dolares).getByRole('button', { name: 'Auto: ver en qué se gastó' }));
-    expect(within(dolares).getByRole('list', { name: 'Gastos de Auto' })).toHaveTextContent('Neumáticos');
+    expect(within(dolares).getByRole('group', { name: 'Saldo acumulado en USD' })).toHaveTextContent('USD 200,00');
+
+    const gastosUsd = screen.getByRole('list', { name: 'Gastos por categoría en USD' });
+    fireEvent.click(within(gastosUsd).getByRole('button', { name: 'Auto: ver en qué se gastó' }));
+    expect(screen.getByRole('list', { name: 'Gastos de Auto' })).toHaveTextContent('Neumáticos');
   });
 
   it('marks movements converted from dollars with the rate used', () => {
@@ -178,9 +178,10 @@ describe('MonthlyReportView', () => {
 
   it('lists category breakdowns and due payments with state text', () => {
     setup();
-    const gastos = screen.getByRole('table', { name: 'Gastos por categoría' });
+    const gastos = screen.getByRole('list', { name: 'Gastos por categoría en ARS' });
     expect(gastos).toHaveTextContent('Comida');
     expect(within(gastos).getByText('−14,3%')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Ingresos por categoría en ARS' })).toHaveTextContent('Sueldo');
     expect(screen.getByRole('table', { name: 'Gastos por método de pago' })).toHaveTextContent('Efectivo');
     expect(screen.getByRole('table', { name: 'Vencimientos del mes' })).toHaveTextContent('Pendiente');
   });

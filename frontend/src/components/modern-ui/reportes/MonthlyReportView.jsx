@@ -3,16 +3,17 @@ import PropTypes from 'prop-types';
 import { ChevronDown, ChevronLeft, ChevronRight, Download, Lock, Unlock } from 'lucide-react';
 import { useAmountVisibility } from '../../../contexts/AmountVisibilityContext';
 import { BalanceWaterfall, EvolutionChart } from './ReportCharts';
+import { CategoryLedger, CurrencyPanel } from './ReportSections';
 import {
-  formatMoney, monthLabel, monthName, monthResult, percentChange, percentLabel, savingsRate, shiftMonth, signedPercent,
+  formatMoney, monthLabel, monthName, percentChange, percentLabel, shiftMonth, signedPercent,
 } from './reportFormat';
 import './reportes.css';
 
 /**
- * MonthlyReportView — presentational monthly report, read month by month:
- * the month result (ingresos − gastos) leads, compared with the previous month,
- * followed by where it came from, the breakdowns and the result of each month.
- * The accumulated balance (saldo inicial → saldo final) stays as secondary data.
+ * MonthlyReportView — presentational monthly report, read month by month.
+ * A panel per currency leads (result, income, expenses, savings and balance, pesos
+ * and dollars side by side); then the income and expense ledgers, where every
+ * category expands to its movements; then payment methods, due payments and charts.
  * Data and actions come from the container (ModernReportesView).
  */
 
@@ -23,7 +24,7 @@ const secondaryButton = `${buttonBase} border border-border bg-secondary text-se
 
 function MonthStepper({ mes, onChangeMonth, isMobile }) {
   const stepClass =
-    'flex h-9 w-9 items-center justify-center rounded-[6px] border border-border text-muted-foreground transition-colors duration-150 hover:bg-[var(--card-hover)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+    'flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground transition-colors duration-150 hover:bg-[var(--card-hover)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
   return (
     <div className="flex items-center gap-3">
       <button type="button" className={stepClass} aria-label="Mes anterior" onClick={() => onChangeMonth(shiftMonth(mes, -1))}>
@@ -54,132 +55,6 @@ function EstadoPill({ estado }) {
   );
 }
 
-function verdict(resultado, tasa, money) {
-  if (resultado > 0) {
-    return tasa !== null && tasa !== undefined
-      ? `Entró más de lo que salió: te quedó el ${percentLabel(tasa)} de lo que ingresó.`
-      : 'Entró más de lo que salió.';
-  }
-  if (resultado < 0) return `Salió más de lo que entró: gastaste ${money(-resultado)} por encima de tus ingresos.`;
-  return 'Entró lo mismo que salió.';
-}
-
-function MonthStrip({ resumen }) {
-  const max = Math.max(resumen.total_ingresos, resumen.total_gastos) || 1;
-  const rows = [
-    { kind: 'ingreso', label: 'Entró', value: resumen.total_ingresos },
-    { kind: 'gasto', label: 'Salió', value: resumen.total_gastos },
-  ];
-  return (
-    <div className="report-strip" aria-hidden="true">
-      {rows.map((r) => (
-        <div key={r.kind} className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-3">
-          <span className="text-[12.5px] text-muted-foreground">{r.label}</span>
-          <div className="report-strip-track">
-            <div className="report-strip-fill" data-kind={r.kind} style={{ transform: `scaleX(${r.value / max})` }} />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function MonthResult({ resumen, mes, formatAmount, isMobile }) {
-  const money = (v, opts) => formatMoney(v, resumen.moneda, formatAmount, opts);
-  const resultado = monthResult(resumen);
-  const previo = resumen.comparacion_mes_anterior;
-  const tone = resultado < 0
-    ? 'text-[var(--expense-dark)] dark:text-[var(--expense-light)]'
-    : 'text-foreground';
-
-  return (
-    <section
-      role="group"
-      aria-label={`Resultado de ${monthLabel(mes)} en ${resumen.moneda}`}
-      className={`grid gap-6 rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface-violet)] ${
-        isMobile ? 'p-4' : 'grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] items-end p-6'
-      }`}
-    >
-      <div className="min-w-0">
-        <p className="text-[14px] font-medium text-muted-foreground">Resultado de {monthName(mes)}</p>
-        <p className={`report-result-figure mt-2 ${tone}`}>{money(resultado, { sign: true })}</p>
-        <p className="mt-3 max-w-[46ch] text-[15px] leading-snug text-foreground">{verdict(resultado, savingsRate(resumen), money)}</p>
-      </div>
-      <div className="min-w-0 space-y-4">
-        <MonthStrip resumen={resumen} />
-        {previo && (
-          <p className="text-[13.5px] text-muted-foreground">
-            En {monthName(previo.mes)}: {money(monthResult(previo), { sign: true })}
-          </p>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function MonthFigures({ resumen, mes, formatAmount, isMobile }) {
-  const money = (v, opts) => formatMoney(v, resumen.moneda, formatAmount, opts);
-  const previo = resumen.comparacion_mes_anterior;
-  const contra = (actual, anterior) => {
-    const cambio = previo ? percentChange(actual, anterior) : null;
-    return cambio === null ? 'Sin datos del mes anterior' : `${signedPercent(cambio)} contra ${monthName(previo.mes)}`;
-  };
-  const tasa = savingsRate(resumen);
-  const tasaPrevia = previo ? savingsRate(previo) : null;
-  const items = [
-    {
-      key: 'ingresos', label: 'Ingresos', value: money(resumen.total_ingresos, { sign: true }),
-      tone: 'text-[var(--income-dark)] dark:text-[var(--income-light)]',
-      note: contra(resumen.total_ingresos, previo?.total_ingresos),
-    },
-    {
-      key: 'gastos', label: 'Gastos', value: money(-resumen.total_gastos, { sign: true }),
-      tone: 'text-[var(--expense-dark)] dark:text-[var(--expense-light)]',
-      note: contra(resumen.total_gastos, previo?.total_gastos),
-    },
-    {
-      key: 'ahorro', label: 'Ahorro', value: tasa === null || tasa === undefined ? 'Sin ingresos' : percentLabel(tasa),
-      tone: 'text-foreground',
-      note: tasaPrevia === null || tasaPrevia === undefined ? 'Sin datos del mes anterior' : `${percentLabel(tasaPrevia)} en ${monthName(previo.mes)}`,
-    },
-  ];
-  return (
-    <ul
-      aria-label={`Ingresos, gastos y ahorro de ${monthLabel(mes)}`}
-      className={`m-0 grid list-none p-0 ${isMobile ? 'grid-cols-1 divide-y' : 'grid-cols-3 divide-x'} divide-[var(--divider)] border-y border-[var(--divider)]`}
-    >
-      {items.map((item) => (
-        <li key={item.key} className={isMobile ? 'flex items-baseline justify-between gap-4 py-3' : 'px-5 py-4 first:pl-0'}>
-          <div>
-            <p className="text-[13px] font-medium text-muted-foreground">{item.label}</p>
-            {isMobile && <p className="mt-0.5 text-[12.5px] text-muted-foreground">{item.note}</p>}
-          </div>
-          <div className={isMobile ? 'text-right' : ''}>
-            <p className={`whitespace-nowrap font-mono text-[20px] font-semibold tabular-nums ${item.tone}`}>{item.value}</p>
-            {!isMobile && <p className="mt-1 text-[12.5px] text-muted-foreground">{item.note}</p>}
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function AccumulatedBalance({ resumen, formatAmount }) {
-  const money = (v) => formatMoney(v, resumen.moneda, formatAmount);
-  return (
-    <section role="group" aria-label={`Saldo acumulado en ${resumen.moneda}`} className="text-[13.5px] text-muted-foreground">
-      <h2 className="text-[14px] font-semibold text-foreground">Saldo acumulado</h2>
-      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-        <dt>Al empezar el mes</dt>
-        <dd className="m-0 text-right font-mono tabular-nums text-foreground">{money(resumen.saldo_inicial)}</dd>
-        <dt>Al terminar el mes</dt>
-        <dd className="m-0 text-right font-mono tabular-nums text-foreground">{money(resumen.saldo_final)}</dd>
-      </dl>
-      <p className="mt-2 text-[12.5px]">Es lo que arrastra la cuenta de los meses anteriores; al cerrar el mes pasa al siguiente.</p>
-    </section>
-  );
-}
-
 const headClass = 'py-2 text-[12.5px] font-medium text-muted-foreground';
 
 function ChangeCell({ row, compare }) {
@@ -198,7 +73,6 @@ function shortDate(fecha) {
 }
 
 const EXPENSE_DETAIL = { button: (n) => `${n}: ver en qué se gastó`, list: (n) => `Gastos de ${n}` };
-const INCOME_DETAIL = { button: (n) => `${n}: ver de dónde vino`, list: (n) => `Ingresos de ${n}` };
 
 function BreakdownTable({ title, rows, moneda, formatAmount, emptyText, compare = false, isMobile, detail = EXPENSE_DETAIL }) {
   const hasCompare = compare && rows.some((r) => r.total_mes_anterior !== undefined);
@@ -294,56 +168,6 @@ function BreakdownTable({ title, rows, moneda, formatAmount, emptyText, compare 
         </tbody>
       </table>
     </div>
-  );
-}
-
-function currencyTitle(moneda) {
-  return moneda === 'USD' ? 'En dólares (USD)' : `En ${moneda}`;
-}
-
-function BalancesByCurrency({ monedas, formatAmount }) {
-  return (
-    <div role="group" aria-label="Saldo al terminar el mes por moneda" className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-      <span className="text-[12.5px] text-muted-foreground">Saldo al terminar el mes</span>
-      {monedas.map((m) => (
-        <span key={m.moneda} className="font-mono text-[14px] font-semibold tabular-nums text-foreground">
-          {formatMoney(m.saldo_final, m.moneda, formatAmount)}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function CurrencySection({ resumen, mes, formatAmount, isMobile }) {
-  const titleId = `seccion-${resumen.moneda}`;
-  const money = (v, opts) => formatMoney(v, resumen.moneda, formatAmount, opts);
-  const suffix = ` en ${resumen.moneda}`;
-  return (
-    <section aria-labelledby={titleId} className="mt-12 border-t border-[var(--divider)] pt-8">
-      <h2 id={titleId} className="text-[18px] font-semibold text-foreground">{currencyTitle(resumen.moneda)}</h2>
-      <dl className={`mt-4 grid gap-x-8 gap-y-3 ${isMobile ? 'grid-cols-2' : 'grid-cols-4'}`}>
-        {[
-          ['Ingresos', money(resumen.total_ingresos, { sign: true })],
-          ['Gastos', money(-resumen.total_gastos, { sign: true })],
-          ['Resultado del mes', money(monthResult(resumen), { sign: true })],
-          ['Saldo al terminar el mes', money(resumen.saldo_final)],
-        ].map(([label, value]) => (
-          <div key={label} className="min-w-0">
-            <dt className="text-[13px] font-medium text-muted-foreground">{label}</dt>
-            <dd className="m-0 mt-0.5 whitespace-nowrap font-mono text-[17px] font-semibold tabular-nums text-foreground">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      {resumen.cantidad_movimientos > 0 && (
-        <div className={`mt-8 grid gap-x-10 gap-y-8 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
-          <BreakdownTable title={`Gastos por categoría${suffix}`} rows={resumen.gastos_por_categoria || []} moneda={resumen.moneda} formatAmount={formatAmount} emptyText={`Sin gastos en ${resumen.moneda} este mes.`} isMobile={isMobile} />
-          <BreakdownTable title={`Ingresos por categoría${suffix}`} rows={resumen.ingresos_por_categoria || []} moneda={resumen.moneda} formatAmount={formatAmount} emptyText={`Sin ingresos en ${resumen.moneda} este mes.`} isMobile={isMobile} detail={INCOME_DETAIL} />
-        </div>
-      )}
-      <p className="mt-4 text-[12.5px] text-muted-foreground">
-        Saldo al empezar {monthName(mes)}: <span className="font-mono text-foreground">{money(resumen.saldo_inicial)}</span>. Lo que convertiste a pesos figura en pesos, en la parte de arriba.
-      </p>
-    </section>
   );
 }
 
@@ -459,7 +283,8 @@ const MonthlyReportView = ({
   const resumen = monedas.find((m) => m.moneda === moneda) || monedas[0];
   const otrasMonedas = monedas.filter((m) => m !== resumen);
   const cerrado = report.estado === 'cerrado';
-  const vacio = resumen.cantidad_movimientos === 0;
+  const ordenadas = [resumen, ...otrasMonedas];
+  const vacio = ordenadas.every((m) => m.cantidad_movimientos === 0);
 
   const actions = (
     <div className={`flex flex-wrap items-center gap-2 ${isMobile ? 'sticky bottom-[72px] z-10 -mx-4 border-t border-border bg-background/95 px-4 py-3' : ''}`}>
@@ -482,12 +307,7 @@ const MonthlyReportView = ({
     <div className="mx-auto max-w-[1100px] pb-6">
       {header}
 
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        {monedas.length > 1
-          ? <BalancesByCurrency monedas={monedas} formatAmount={formatAmount} />
-          : <span className="font-mono text-[12px] text-muted-foreground">{resumen.moneda}</span>}
-        {!isMobile && actions}
-      </div>
+      {!isMobile && <div className="mb-5 flex flex-wrap items-center justify-end gap-3">{actions}</div>}
 
       {!cerrado && !report.puede_cerrar && report.motivo_no_cerrable && (
         <p className="mb-4 text-[13px] text-muted-foreground">{report.motivo_no_cerrable}</p>
@@ -515,7 +335,11 @@ const MonthlyReportView = ({
         </div>
       )}
 
-      <MonthResult resumen={resumen} mes={mes} formatAmount={formatAmount} isMobile={isMobile} />
+      <div className={`grid gap-4 ${ordenadas.length > 1 && !isMobile ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        {ordenadas.map((m) => (
+          <CurrencyPanel key={m.moneda} resumen={m} mes={mes} formatAmount={formatAmount} compact={ordenadas.length > 1} />
+        ))}
+      </div>
 
       {vacio ? (
         <div className="mt-6 rounded-[10px] border border-dashed border-border p-5">
@@ -526,15 +350,11 @@ const MonthlyReportView = ({
         </div>
       ) : (
         <>
-          <div className="mt-6">
-            <MonthFigures resumen={resumen} mes={mes} formatAmount={formatAmount} isMobile={isMobile} />
+          <div className={`mt-10 grid gap-x-12 gap-y-10 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
+            <CategoryLedger kind="ingreso" monedas={ordenadas} formatAmount={formatAmount} />
+            <CategoryLedger kind="gasto" monedas={ordenadas} formatAmount={formatAmount} />
           </div>
-          <div className="mt-8">
-            <BalanceWaterfall resumen={{ ...resumen, mes }} formatAmount={formatAmount} isMobile={isMobile} />
-          </div>
-          <div className={`mt-10 grid gap-x-10 gap-y-8 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
-            <BreakdownTable title="Gastos por categoría" rows={resumen.gastos_por_categoria} moneda={resumen.moneda} formatAmount={formatAmount} emptyText="Sin gastos este mes." compare isMobile={isMobile} />
-            <BreakdownTable title="Ingresos por categoría" rows={resumen.ingresos_por_categoria} moneda={resumen.moneda} formatAmount={formatAmount} emptyText="Sin ingresos este mes." compare isMobile={isMobile} detail={INCOME_DETAIL} />
+          <div className={`mt-12 grid gap-x-12 gap-y-8 border-t border-[var(--divider)] pt-8 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
             <BreakdownTable title="Gastos por método de pago" rows={resumen.gastos_por_metodo_pago} moneda={resumen.moneda} formatAmount={formatAmount} emptyText="Sin gastos este mes." isMobile={isMobile} />
             <div className="min-w-0 space-y-2">
               <DueTable resumen={resumen} formatAmount={formatAmount} isMobile={isMobile} />
@@ -545,19 +365,14 @@ const MonthlyReportView = ({
               )}
             </div>
           </div>
+          <div className="mt-12">
+            <BalanceWaterfall resumen={{ ...resumen, mes }} formatAmount={formatAmount} isMobile={isMobile} />
+          </div>
         </>
       )}
 
-      {otrasMonedas.map((m) => (
-        <CurrencySection key={m.moneda} resumen={m} mes={mes} formatAmount={formatAmount} isMobile={isMobile} />
-      ))}
-
-      <div className="mt-10">
+      <div className="mt-12">
         <EvolutionChart evolution={evolution} mes={mes} formatAmount={formatAmount} onSelectMonth={onChangeMonth} isMobile={isMobile} />
-      </div>
-
-      <div className={`mt-10 border-t border-[var(--divider)] pt-6 ${isMobile ? '' : 'max-w-[420px]'}`}>
-        <AccumulatedBalance resumen={resumen} formatAmount={formatAmount} />
       </div>
 
       {isMobile && <div className="mt-6">{actions}</div>}

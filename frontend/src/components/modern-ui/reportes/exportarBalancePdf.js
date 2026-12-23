@@ -25,8 +25,9 @@ export function pdfFileName(mes, moneda) {
 // Helvetica in jsPDF only draws WinAnsi (Latin-1): drop anything else (emoji, symbols)
 // instead of printing garbage, and collapse the spaces left behind.
 export function pdfSafe(value) {
-  return String(value ?? '')
-    .replace(/[^\u0000-\u00ff]/gu, '')
+  return Array.from(String(value ?? ''))
+    .filter((ch) => ch.codePointAt(0) <= 0xff)
+    .join('')
     .replace(/\s+/g, ' ')
     .trim();
 }

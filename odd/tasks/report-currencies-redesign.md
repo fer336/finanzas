@@ -15,13 +15,13 @@ Branch: `feat/report-all-currencies` (worktree `~/work/finanzas-worktrees/report
 
 ## Tasks
 
-- T1 S1,S2 backend: income categories carry `movimientos`; each movement has `convertido_de` (USD, amount, rate) — inline — done, uncommitted (83 backend tests pass).
-- T2 S4 PDF all currencies + conversion + sanitize — inline — done, commit after c7d1c5c (30 report tests pass).
-- T3 S1,S2,S3 report view redesign (currency strip, collapsible Ingresos/Gastos lists, USD together) — inline — interim version (stacked USD section, income expandable) passing; redesign pending.
-- T4 S5 Movimientos cards in both currencies + Saldo card — inline — pending.
-- T5 S6 top nav "Más" + collapsible search at notebook widths; report arrow overlap — inline — pending.
-- T6 S6 mobile: Movimientos KPI layout, filter pills affordance — inline — pending.
-- T7 verify: full suites, screenshots 1280/1366/1536/390 light+dark, PR, merge, release — pending.
+- T1 S1,S2 backend income movimientos + convertido_de — inline — done c7d1c5c (83 backend tests).
+- T2 S4 PDF all currencies + conversion + sanitize — inline — done 71e759e.
+- T3 S1,S2,S3 report redesign: panel per currency, collapsible Ingresos/Gastos ledgers — inline — done e23adbc, f1da5d3 (mobile margins).
+- T4 S5 Movimientos cards ARS+USD + Saldo card — inline — done 50cd07d.
+- T5 S6 top nav "Más" + collapsible search below 1600px — inline — done 0d72dd6.
+- T6 S6 mobile tabs 2x2, KPI 2x2, period label casing — inline — done ee7b55d.
+- T7 verify — frontend 255/255, build ok, lint 0 errors (7 pre-existing warnings in untouched files); screenshots 1280/1366/1536/390 no overflow. Pending: PR, merge, release (needs user OK).
 
 ## Log
 
@@ -29,4 +29,4 @@ Branch: `feat/report-all-currencies` (worktree `~/work/finanzas-worktrees/report
 - L2 (2026-12-23) User, verbatim: "Los ingresos tambien se deben ver en el reporte, deberias usar un tipo de reporte mas moderno y bonito, pero los ingresos se debe ver irgual con una lista o pestaña desplegable. ademas deberias revisar nuevamente el diseño del programa porque no encuadra correctamente ni la version web ni la version mobile. y ademas ya te explique que el balance en mobimientos debe mostrar el saldo en las dos monedas si lo requiere no solo la que esta en pesos porque sino tengo discrepancia. preguntame lo que necesites antes de avanzar, pero para el diseño fijate de usar alguna skill moderna como hallmark o impeccable"
 - L3 Answers: Movimientos "Las dos cosas"; report "Resumen + listas desplegables"; nav "Agrupar en 'Más'".
 - L4 Local demo: test Postgres container `finanzas-test-pg` (db `finanzas_demo`), backend :8000 with LOCAL_AUTH, vite :3100, MinIO pointed at 127.0.0.1:9 (default config points at production storage: never use it). Screenshot script: scratchpad `pw/shots.mjs` (Chromium with CORS disabled, local only).
-- Next: T2, then T3 redesign.
+- L5 Verification done; dark mode not captured. Next: user decides PR + merge + release v1.0.45.

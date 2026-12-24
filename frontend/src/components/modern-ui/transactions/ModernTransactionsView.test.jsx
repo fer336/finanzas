@@ -335,4 +335,13 @@ describe('ModernTransactionsView tabs and pending payments', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Pagos pendientes\s*3$/ }));
     expect(screen.getByText('Seguro del auto')).toBeInTheDocument();
   });
+
+  it('shows a short label for pending payments on mobile so the tab fits on one line', () => {
+    useIsMobile.mockReturnValue(true);
+    renderTabs();
+
+    const tab = screen.getByRole('button', { name: /^Pagos pendientes\s*3$/ });
+    expect(tab).toHaveTextContent(/^Pendientes\s*3$/);
+    expect(tab).toHaveClass('whitespace-nowrap');
+  });
 });

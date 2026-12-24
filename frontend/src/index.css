@@ -207,9 +207,9 @@
     --destructive: #ff766d;
     --destructive-foreground: #101211;
 
-    /* Success - Verde (mismo acento que ingresos/primario) */
-    --success: var(--income-dark);
-    --success-foreground: #eef1e8;
+    /* Success - bright green: used as text on dark surfaces, so it must stay legible */
+    --success: var(--income-light);
+    --success-foreground: #101211;
 
     /* Bordes & Inputs */
     --border: #2d332c;

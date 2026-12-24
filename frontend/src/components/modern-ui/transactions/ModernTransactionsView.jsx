@@ -480,7 +480,7 @@ const ModernTransactionsView = ({
     { id: 'all', label: 'Todos', count: scoped.length, active: !showPending && selectedType === 'all' },
     { id: 'ingreso', label: 'Ingresos', count: scoped.filter(t => t.tipo === 'ingreso').length, active: !showPending && selectedType === 'ingreso' },
     { id: 'gasto', label: 'Gastos', count: scoped.filter(t => t.tipo === 'gasto').length, active: !showPending && selectedType === 'gasto' },
-    { id: 'pendientes', label: 'Pagos pendientes', count: unpaidPayments.length, active: showPending },
+    { id: 'pendientes', label: 'Pagos pendientes', shortLabel: 'Pendientes', count: unpaidPayments.length, active: showPending },
   ];
   const selectTab = (id) => {
     if (id === 'pendientes') { setShowPending(true); return; }
@@ -494,14 +494,15 @@ const ModernTransactionsView = ({
           key={tab.id}
           type="button"
           aria-pressed={tab.active}
+          aria-label={isMobile && tab.shortLabel ? `${tab.label} ${tab.count}` : undefined}
           onClick={() => selectTab(tab.id)}
-          className={`flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-ring ${
+          className={`flex min-h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-ring ${
             tab.active
               ? 'border-primary bg-primary text-primary-foreground'
               : 'border-border bg-card text-foreground hover:bg-secondary'
           }`}
         >
-          {tab.label}
+          {isMobile && tab.shortLabel ? tab.shortLabel : tab.label}
           <span className={`rounded-full px-2 py-px font-mono text-xs ${tab.active ? 'bg-white/25' : 'bg-secondary'}`}>{tab.count}</span>
         </button>
       ))}

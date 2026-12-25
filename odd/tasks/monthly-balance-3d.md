@@ -18,10 +18,11 @@ Runners: backend `pytest` against the local test Postgres (port 55471), frontend
 
 - [x] T1 (S2) backend: opening balance = that month's BalanceInicial or 0; neto, report, evolution, close, locks. Route: inline. Commit: 1ad6200 (RED 8 failing → GREEN 85 passed). Assess: medium, under_budget.
 - [x] T2 (S1, S2) frontend copy: Saldo card, report saldo labels, PDF labels, close confirmation, Inicio balance selector, Ajustes balance mode removed. Route: inline. Commit: ce017b4 (RED 5 failing → GREEN 256 passed).
-- [ ] T3 (S3) 3D view: `three` dependency, scene model, lazy view, Reportes button, tests. Route: inline. Risk: item 5 (new dependency). Commit: pending
+- [x] T3 (S3) 3D view: `three` dependency, scene model, lazy view, Reportes button, tests. Route: inline. Risk: item 5 (new dependency). Commit: f2824e5 (RED 3 files failing → GREEN 269 passed; build splits three into balanceScene chunk ~140 kB gzip). Assess (range origin/main, escalated item 5): high, review_due. Independent verifier: running.
 
 ## Log
 
 - L1 (2026-12-25) User: "si, cambiá el texto de la tarjeta saldo, y los balances deben ser mensuales y no acumulativos. no quiero arrastrar dinero de mes a mes y debe haber una previzualizacion del reporte de balance en una web usando three.js para mostrar de forms.interwctiva los.reportes"
 - L2 Decisions: Saldo = "Saldo por mes, sin arrastre"; 3D = "Dentro de Reportes (Recomendado)".
 - L3 T1 done 1ad6200; T2 done ce017b4. Found Inicio/Ajustes accumulated balance modes; removed under S2 ("los balances deben ser mensuales y no acumulativos").
+- L4 T3 done f2824e5. Screenshots (local demo, dark + light, 1366 and 390): scene renders with SwiftShader WebGL, rotate/select/currency switch work, no overflow, no console errors. Fixed during checks: camera framing (tallest bar clipped, phone too far), panel figures wrapping, dialog under the mobile bottom bar (now portal to body, z-[95]). API_AGENTS.md updated for monthly balances.

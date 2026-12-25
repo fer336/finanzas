@@ -9,6 +9,11 @@ function PrivacyControl() {
   return <button onClick={toggleAmountVisibility}>Privacidad</button>;
 }
 
+vi.mock('./interactive/balanceScene', () => ({
+  isWebGLAvailable: () => true,
+  createBalanceScene: () => ({ setModel: vi.fn(), select: vi.fn(), dispose: vi.fn() }),
+}));
+
 vi.mock('recharts', async (orig) => {
   const actual = await orig();
   return { ...actual, ResponsiveContainer: ({ children }) => <div style={{ width: 600, height: 260 }}>{children}</div> };
@@ -218,6 +223,17 @@ describe('MonthlyReportView', () => {
     const h = setup();
     fireEvent.click(screen.getByRole('button', { name: 'Descargar PDF' }));
     expect(h.onExportPdf).toHaveBeenCalled();
+  });
+
+  it('opens the interactive 3D view of the month and closes it again', async () => {
+    const h = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Vista interactiva' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Vista interactiva de Noviembre 2026' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar PDF' }));
+    expect(h.onExportPdf).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar vista interactiva' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('hides amounts when privacy mode is on', () => {

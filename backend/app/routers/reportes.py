@@ -137,7 +137,6 @@ def get_evolucion(
     for _ in range(meses - 1):
         inicio = previous_month(inicio)
 
-    saldo = reporte.calcular_saldo_inicial(current_user.id, inicio, moneda)
     puntos = []
     mes = inicio
     for _ in range(meses):
@@ -148,7 +147,8 @@ def get_evolucion(
         else:
             desde, fin = month_range(mes)
             ingresos, gastos = sum_income_expenses(db, current_user.id, moneda, desde, fin)
-            saldo_final = saldo + ingresos - gastos
+            # Monthly balance: this month's own opening balance, nothing carried over.
+            saldo_final = reporte.calcular_saldo_inicial(current_user.id, mes, moneda) + ingresos - gastos
         puntos.append(
             {
                 "mes": mes,
@@ -159,7 +159,6 @@ def get_evolucion(
                 "estado": "cerrado" if cierres.esta_cerrado(current_user.id, mes) else "abierto",
             }
         )
-        saldo = saldo_final
         mes = next_month(mes)
 
     return _json({"moneda": moneda, "meses": puntos})

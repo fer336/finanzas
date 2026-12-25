@@ -55,7 +55,7 @@ def test_monthly_report_per_currency_with_previous_month(client, db, usuario):
     assert body["puede_reabrir"] is False
     assert [m["moneda"] for m in body["monedas"]] == ["ARS", "USD"]
     ars = body["monedas"][0]
-    assert (ars["saldo_inicial"], ars["total_ingresos"], ars["total_gastos"], ars["saldo_final"]) == (1500.0, 0.0, 200.0, 1300.0)
+    assert (ars["saldo_inicial"], ars["total_ingresos"], ars["total_gastos"], ars["saldo_final"]) == (0.0, 0.0, 200.0, -200.0)
     assert ars["comparacion_mes_anterior"] == {
         "mes": "2026-10", "total_ingresos": 500.0, "total_gastos": 0.0, "saldo_final": 1500.0,
         "resultado_mes": 500.0, "tasa_ahorro": 100.0,
@@ -128,7 +128,7 @@ def test_close_then_report_is_frozen_and_reopen(client, db, usuario):
     assert closed.json()["cerrado_en"]
 
     dec = client.get("/api/v1/reportes/mensual", params={"mes": "2026-12"}).json()
-    assert dec["monedas"][0]["saldo_inicial"] == 100.0
+    assert dec["monedas"][0]["saldo_inicial"] == 0.0
 
     again = client.post("/api/v1/reportes/mensual/2026-11/cerrar")
     assert again.status_code == 409
@@ -158,8 +158,8 @@ def test_evolution_returns_consecutive_months(client, db, usuario):
         "moneda": "ARS",
         "meses": [
             {"mes": "2026-09", "total_ingresos": 0.0, "total_gastos": 0.0, "saldo_final": 100.0, "resultado_mes": 0.0, "estado": "abierto"},
-            {"mes": "2026-10", "total_ingresos": 50.0, "total_gastos": 0.0, "saldo_final": 150.0, "resultado_mes": 50.0, "estado": "abierto"},
-            {"mes": "2026-11", "total_ingresos": 0.0, "total_gastos": 30.0, "saldo_final": 120.0, "resultado_mes": -30.0, "estado": "abierto"},
+            {"mes": "2026-10", "total_ingresos": 50.0, "total_gastos": 0.0, "saldo_final": 50.0, "resultado_mes": 50.0, "estado": "abierto"},
+            {"mes": "2026-11", "total_ingresos": 0.0, "total_gastos": 30.0, "saldo_final": -30.0, "resultado_mes": -30.0, "estado": "abierto"},
         ],
     }
 

@@ -4,9 +4,8 @@ Monthly close (cierre de mes).
 Closing a month stores a frozen snapshot per currency. While a month is closed:
 - its report is served from the snapshot and no longer changes;
 - movements dated inside it cannot be created, edited or deleted;
-- its closing balance is the opening balance of the next month
-  (see movimientos_mensuales.resolve_anchor), so opening balances of the closed
-  month and of the month right after it cannot be edited by hand.
+- its opening balance cannot be edited by hand.
+Balances are monthly: the closing balance is not carried into the next month.
 """
 import re
 from datetime import date, datetime
@@ -19,7 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.models.db_models import CierreMensual
-from app.repositories.movimientos_mensuales import DEFAULT_CURRENCY, next_month, previous_month
+from app.repositories.movimientos_mensuales import DEFAULT_CURRENCY, opening_balance, previous_month
 from app.repositories.reporte_mensual_repository import ReporteMensualRepository
 
 MES_CERRADO_MSG = "Este mes está cerrado. Reabrilo para modificar movimientos."
@@ -173,9 +172,9 @@ class CierreMensualRepository:
                 raise MesCerradoError(fecha.strftime("%Y-%m"))
 
     def assert_saldo_inicial_editable(self, usuario_id: UUID, mes: str) -> None:
-        """Opening balances up to the month after the latest close are derived from it."""
+        """Opening balances of closed months (and earlier) are frozen."""
         ultimo = self.ultimo_mes_cerrado(usuario_id)
-        if ultimo is not None and mes <= next_month(ultimo):
+        if ultimo is not None and mes <= ultimo:
             raise MesCerradoError(mes, SALDO_INICIAL_CERRADO_MSG)
 
     # ------------------------------------------------------------------
@@ -242,17 +241,24 @@ class CierreMensualRepository:
         self.db.commit()
 
     # ------------------------------------------------------------------
-    @staticmethod
-    def _snapshot_to_resumen(row: CierreMensual) -> dict:
+    def _snapshot_to_resumen(self, row: CierreMensual) -> dict:
+        """Frozen totals of a closed month, with its balance read by the monthly rule.
+
+        Months closed before balances became monthly stored a carried-over balance;
+        the stored row is left untouched and the balance is recomputed on read.
+        The opening balance of a closed month is locked, so this matches newer snapshots.
+        """
         resumen = _decode(row.detalle or {})
+        saldo_inicial = opening_balance(self.db, row.usuario_id, row.mes, row.moneda)
+        ingresos, gastos = Decimal(row.total_ingresos), Decimal(row.total_gastos)
         resumen.update(
             {
                 "mes": row.mes,
                 "moneda": row.moneda,
-                "saldo_inicial": Decimal(row.saldo_inicial),
-                "total_ingresos": Decimal(row.total_ingresos),
-                "total_gastos": Decimal(row.total_gastos),
-                "saldo_final": Decimal(row.saldo_final),
+                "saldo_inicial": saldo_inicial,
+                "total_ingresos": ingresos,
+                "total_gastos": gastos,
+                "saldo_final": saldo_inicial + ingresos - gastos,
                 "cerrado_en": row.cerrado_en.isoformat() if row.cerrado_en else None,
             }
         )

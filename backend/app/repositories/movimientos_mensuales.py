@@ -14,7 +14,7 @@ from uuid import UUID
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
-from app.models.db_models import BalanceInicial, CierreMensual, Transaccion
+from app.models.db_models import BalanceInicial, Transaccion
 
 DEFAULT_CURRENCY = "ARS"
 
@@ -68,37 +68,18 @@ def sum_income_expenses(
     return Decimal(ingresos), Decimal(gastos)
 
 
-def resolve_anchor(db: Session, usuario_id: UUID, mes: str, moneda: str) -> Tuple[Decimal, Optional[str]]:
-    """Known balance to start counting from, for a target month.
+def opening_balance(db: Session, usuario_id: UUID, mes: str, moneda: str) -> Decimal:
+    """Opening balance of one month: the balance configured for that exact month, or 0.
 
-    Returns (amount, start_month): the balance at the start of ``start_month``.
-    Candidates are the latest configured opening balance (BalanceInicial, mes <= target)
-    and the latest closed month before the target, whose closing balance is the opening
-    balance of the following month. The later starting month wins; on a tie the
-    closing balance wins. Without candidates it returns (0, None): count every movement.
+    Balances are monthly: nothing left over from a previous month is carried into the next.
     """
     balance = (
-        db.query(BalanceInicial)
+        db.query(BalanceInicial.monto)
         .filter(
             BalanceInicial.usuario_id == usuario_id,
             func.upper(BalanceInicial.moneda) == moneda.upper(),
-            BalanceInicial.mes <= mes,
+            BalanceInicial.mes == mes,
         )
-        .order_by(BalanceInicial.mes.desc())
-        .first()
+        .scalar()
     )
-    cierre = (
-        db.query(CierreMensual)
-        .filter(
-            CierreMensual.usuario_id == usuario_id,
-            func.upper(CierreMensual.moneda) == moneda.upper(),
-            CierreMensual.mes < mes,
-        )
-        .order_by(CierreMensual.mes.desc())
-        .first()
-    )
-    if cierre is not None and (balance is None or next_month(cierre.mes) >= balance.mes):
-        return Decimal(cierre.saldo_final), next_month(cierre.mes)
-    if balance is not None:
-        return Decimal(balance.monto), balance.mes
-    return Decimal("0"), None
+    return Decimal(balance) if balance is not None else Decimal("0")

@@ -118,9 +118,9 @@ export function CurrencyPanel({ resumen, mes, formatAmount, compact = false }) {
         ))}
       </ul>
 
-      <div role="group" aria-label={`Saldo acumulado en ${resumen.moneda}`} className="border-t border-[var(--divider)] pt-4">
+      <div role="group" aria-label={`Saldo del mes en ${resumen.moneda}`} className="border-t border-[var(--divider)] pt-4">
         <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[13.5px]">
-          <dt className="text-muted-foreground">Saldo al empezar el mes</dt>
+          <dt className="text-muted-foreground">Saldo inicial del mes</dt>
           <dd className="m-0 text-right font-mono tabular-nums text-foreground">{money(resumen.saldo_inicial)}</dd>
           <dt className="font-medium text-foreground">Saldo al terminar el mes</dt>
           <dd className="m-0 text-right font-mono font-semibold tabular-nums text-foreground">{money(resumen.saldo_final)}</dd>

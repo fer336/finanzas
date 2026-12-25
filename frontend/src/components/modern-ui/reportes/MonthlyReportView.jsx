@@ -224,7 +224,7 @@ function CloseConfirmPanel({ mes, monedas, formatAmount, onConfirm, onCancel, bu
       <ul className="mt-2 space-y-1">
         {monedas.map((r) => (
           <li key={r.moneda}>
-            El saldo final <span className="font-mono font-semibold">{formatMoney(r.saldo_final, r.moneda, formatAmount)}</span> pasa a ser el saldo inicial de {siguiente}.
+            El saldo final <span className="font-mono font-semibold">{formatMoney(r.saldo_final, r.moneda, formatAmount)}</span> queda guardado. {siguiente} arranca en cero o con el saldo inicial que cargues.
           </li>
         ))}
         <li>No vas a poder cargar, editar ni borrar movimientos de este mes ni de los anteriores hasta reabrirlo.</li>

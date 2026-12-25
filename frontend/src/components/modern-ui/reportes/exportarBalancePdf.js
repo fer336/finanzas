@@ -129,10 +129,10 @@ export function exportarBalancePdf({ report, primera = 'ARS', generatedAt = new 
   }
   y += 5;
 
-  // Accumulated balance, secondary.
-  text('Saldo acumulado', margin, 10, { bold: true });
+  // Balance of the month (opening balance + movements), secondary.
+  text('Saldo del mes', margin, 10, { bold: true });
   y += 6;
-  for (const [label, value] of [['Al empezar el mes', resumen.saldo_inicial], ['Al terminar el mes', resumen.saldo_final]]) {
+  for (const [label, value] of [['Saldo inicial del mes', resumen.saldo_inicial], ['Al terminar el mes', resumen.saldo_final]]) {
     text(label, margin, 9, { color: MUTED });
     text(money(value), right, 9, { align: 'right' });
     y += 5;

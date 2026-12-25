@@ -45,13 +45,14 @@ describe('exportarBalancePdf', () => {
     expect(pdfFileName('2026-11', 'USD')).toBe('balance-2026-11-USD.pdf');
   });
 
-  it('leads with the month result and keeps the accumulated balance secondary', () => {
+  it('leads with the month result and keeps the balance of the month secondary', () => {
     const content = exportarBalancePdf({ report, save: false }).output();
 
-    for (const fragment of ['Resultado del mes', '+USD 20,00', 'Ahorro: 40% de los ingresos', 'Octubre: -USD 10,00', 'Saldo acumulado']) {
+    for (const fragment of ['Resultado del mes', '+USD 20,00', 'Ahorro: 40% de los ingresos', 'Octubre: -USD 10,00', 'Saldo del mes', 'Saldo inicial del mes']) {
       expect(content).toContain(`(${fragment})`);
     }
-    expect(content.indexOf('(Resultado del mes)')).toBeLessThan(content.indexOf('(Saldo acumulado)'));
+    expect(content).not.toContain('(Saldo acumulado)');
+    expect(content.indexOf('(Resultado del mes)')).toBeLessThan(content.indexOf('(Saldo del mes)'));
   });
 
   it('lists under each expense category what the money went to', () => {

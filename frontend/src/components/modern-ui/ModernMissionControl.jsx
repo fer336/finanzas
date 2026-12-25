@@ -865,7 +865,8 @@ const ModernMissionControl = ({ onNavigate, initialView = 'dashboard' }) => {
     return Number.isNaN(parsedDate.getTime()) ? null : parsedDate;
   };
 
-  const balanceMode = dashboardSettings.balanceMode === 'accumulated' ? 'accumulated' : 'monthly';
+  // Balances are always monthly: nothing is carried over from previous months.
+  const balanceMode = 'monthly';
 
   const isTransactionInScope = (transactionDate) => {
     if (!transactionDate) return false;
@@ -887,8 +888,7 @@ const ModernMissionControl = ({ onNavigate, initialView = 'dashboard' }) => {
       }
     }
 
-    // Scope por defecto: dashboard settings
-    if (balanceMode === 'accumulated') return true;
+    // Default scope: the current month.
     const now = new Date();
     return (
       transactionDate.getMonth() === now.getMonth() &&

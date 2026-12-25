@@ -97,6 +97,24 @@ describe('InteractiveReportView', () => {
     expect(screen.getByRole('button', { name: /Auto.*USD 200,00/ })).toBeInTheDocument();
   });
 
+  it('redraws the scene when the report changes while it is open', async () => {
+    const view = render(
+      <InteractiveReportView mes="2026-12" report={{ mes: '2026-12', monedas: [ars] }} primera="ARS"
+        formatAmount={formatAmount} onClose={vi.fn()} onExportPdf={vi.fn()} />,
+    );
+    await act(async () => {});
+    const updated = { ...ars, gastos_por_categoria: [{ ...ars.gastos_por_categoria[0], nombre: 'Supermercado' }] };
+
+    view.rerender(
+      <InteractiveReportView mes="2026-12" report={{ mes: '2026-12', monedas: [updated] }} primera="ARS"
+        formatAmount={formatAmount} onClose={vi.fn()} onExportPdf={vi.fn()} />,
+    );
+
+    expect(scene.setModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({ bars: expect.arrayContaining([expect.objectContaining({ nombre: 'Supermercado' })]) }),
+    );
+  });
+
   it('downloads the PDF and closes with the button or Escape', async () => {
     const { onClose, onExportPdf } = setup();
     await act(async () => {});

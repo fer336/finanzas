@@ -156,13 +156,19 @@ const InteractiveReportView = ({ mes, report, primera = 'ARS', formatAmount, onC
 
   useEffect(() => { sceneRef.current?.select(selectedId); }, [selectedId]);
 
+  // Redraw when the data changes (currency switch or a refetched report).
+  const drawnModel = useRef(model);
+  useEffect(() => {
+    if (drawnModel.current === model) return;
+    drawnModel.current = model;
+    sceneRef.current?.setModel(model);
+  }, [model]);
+
   const chooseCurrency = (code) => {
     if (code === moneda) return;
     setMoneda(code);
     setSelectedId(null);
     setHover(null);
-    const next = monedas.find((m) => m.moneda === code);
-    sceneRef.current?.setModel(buildSceneModel(next));
   };
 
   const resultado = model.result.total;

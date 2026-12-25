@@ -268,8 +268,19 @@ export function createBalanceScene(container, { model, reducedMotion = false, on
     renderer.render(scene, camera);
   });
 
-  resize();
-  build(model);
+  try {
+    resize();
+    build(model);
+  } catch (error) {
+    // Do not leave a half-built canvas and a live WebGL context behind.
+    renderer.setAnimationLoop(null);
+    observer.disconnect();
+    controls.dispose();
+    disposables.splice(0).forEach((d) => d.dispose());
+    renderer.dispose();
+    renderer.domElement.remove();
+    throw error;
+  }
 
   return {
     setModel(next) {

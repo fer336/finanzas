@@ -36,8 +36,9 @@ describe('ModernDashboard', () => {
     expect(disclosure.closest('details')).not.toHaveAttribute('open');
     fireEvent.click(disclosure);
     expect(disclosure.closest('details')).toHaveAttribute('open');
-    fireEvent.click(screen.getByRole('button', { name: 'Acumulado' }));
-    expect(screen.getByText('Balance acumulado disponible')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Acumulado' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Saldo del mes' }));
+    expect(screen.getByText('Saldo del mes disponible')).toBeInTheDocument();
     expect(screen.getByText(/8\.000/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Ingresos', exact: true }));
     expect(screen.getByRole('heading', { name: 'Ingresos por categoría' })).toBeInTheDocument();
@@ -56,7 +57,7 @@ describe('ModernDashboard', () => {
     expect(within(summary).getByText(/750/)).toBeInTheDocument();
     expect(useBalanceNeto).toHaveBeenCalledWith(month, 'USD');
     fireEvent.click(screen.getByText('Más seguimiento'));
-    fireEvent.click(screen.getByRole('button', { name: 'Acumulado' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Saldo del mes' }));
     expect(screen.getByText('Caja en USD: US$ 200')).toBeInTheDocument();
   });
 
@@ -87,7 +88,7 @@ describe('ModernDashboard', () => {
     setup();
     fireEvent.click(screen.getByText('Privacidad'));
     fireEvent.click(screen.getByText('Más seguimiento'));
-    fireEvent.click(screen.getByRole('button', { name: 'Acumulado' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Saldo del mes' }));
     expect(screen.queryByText(/4\.000/)).not.toBeInTheDocument();
     expect(screen.queryByText(/8\.000/)).not.toBeInTheDocument();
     expect(screen.queryByText(/750/)).not.toBeInTheDocument();

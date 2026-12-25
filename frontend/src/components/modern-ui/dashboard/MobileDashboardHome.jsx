@@ -45,7 +45,7 @@ ModeSelector.propTypes = {
   onChange: PropTypes.func.isRequired,
 };
 
-/** Resumen compartido: el período nunca se confunde con el saldo acumulado. */
+/** Resumen compartido: el resultado del período nunca se confunde con el saldo del mes. */
 const MobileDashboardHome = ({
   transactions = [],
   pendingPayments = [],
@@ -198,14 +198,14 @@ const MobileDashboardHome = ({
 
       <details className={panelClass}>
         <summary className="min-h-11 cursor-pointer rounded-md py-2 text-lg font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Más seguimiento</summary>
-        <p className="mb-5 text-sm text-muted-foreground">Balance acumulado, categorías, préstamos y evolución del período seleccionado.</p>
+        <p className="mb-5 text-sm text-muted-foreground">Saldo del mes, categorías, préstamos y evolución del período seleccionado.</p>
         <div className="grid min-w-0 gap-6 md:grid-cols-2">
           <section aria-label="Consulta de balance" className="min-w-0">
             <h2 className={`${headingClass} mb-3`}>Consulta de balance</h2>
-            <ModeSelector label="Tipo de balance" value={balanceMode} onChange={setBalanceMode} options={[{ value: 'mensual', label: 'Mensual' }, { value: 'acumulado', label: 'Acumulado' }]} />
-            <h3 className="mt-4 text-sm text-muted-foreground">{balanceMode === 'mensual' ? 'Resultado del mes' : 'Balance acumulado disponible'}</h3>
+            <ModeSelector label="Tipo de balance" value={balanceMode} onChange={setBalanceMode} options={[{ value: 'mensual', label: 'Resultado del mes' }, { value: 'saldo', label: 'Saldo del mes' }]} />
+            <h3 className="mt-4 text-sm text-muted-foreground">{balanceMode === 'mensual' ? 'Ingresos menos gastos del mes' : 'Saldo del mes disponible'}</h3>
             <p className="my-2 break-words text-2xl font-semibold tabular-nums">{signedAmount(selectedBalance)}</p>
-            {balanceMode === 'acumulado' && (
+            {balanceMode === 'saldo' && (
               <>
                 <p className="text-sm text-muted-foreground">{isAmountVisible ? usdEquivalent : '≈ USD ****'}</p>
                 {apartadoObjetivos > 0 && <p className="mt-1 text-sm text-muted-foreground">Apartado en objetivos: {amount(apartadoObjetivos)}</p>}

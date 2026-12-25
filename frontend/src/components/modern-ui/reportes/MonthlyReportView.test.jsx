@@ -9,6 +9,11 @@ function PrivacyControl() {
   return <button onClick={toggleAmountVisibility}>Privacidad</button>;
 }
 
+vi.mock('./interactive/balanceScene', () => ({
+  isWebGLAvailable: () => true,
+  createBalanceScene: () => ({ setModel: vi.fn(), select: vi.fn(), dispose: vi.fn() }),
+}));
+
 vi.mock('recharts', async (orig) => {
   const actual = await orig();
   return { ...actual, ResponsiveContainer: ({ children }) => <div style={{ width: 600, height: 260 }}>{children}</div> };
@@ -81,9 +86,10 @@ describe('MonthlyReportView', () => {
     expect(within(result).getByText('Salió más de lo que entró: gastaste ARS 200,00 por encima de tus ingresos.')).toBeInTheDocument();
   });
 
-  it('keeps the accumulated balance as secondary data', () => {
+  it('keeps the balance of the month as secondary data', () => {
     setup();
-    const saldo = screen.getByRole('group', { name: 'Saldo acumulado en ARS' });
+    const saldo = screen.getByRole('group', { name: 'Saldo del mes en ARS' });
+    expect(within(saldo).getByText('Saldo inicial del mes')).toBeInTheDocument();
     expect(within(saldo).getByText('ARS 1.000,00')).toBeInTheDocument();
     expect(within(saldo).getByText('ARS 1.200,00')).toBeInTheDocument();
   });
@@ -100,12 +106,12 @@ describe('MonthlyReportView', () => {
     setup({ report: report({ monedas: [resumen(), usd] }) });
 
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Saldo acumulado en ARS' })).toHaveTextContent('ARS 1.200,00');
+    expect(screen.getByRole('group', { name: 'Saldo del mes en ARS' })).toHaveTextContent('ARS 1.200,00');
     const dolares = screen.getByRole('group', { name: 'Resultado de Noviembre 2026 en USD' });
     expect(dolares).toHaveTextContent('+USD 200,00');
     expect(dolares).toHaveTextContent('+USD 400,00');
     expect(dolares).toHaveTextContent('−USD 200,00');
-    expect(within(dolares).getByRole('group', { name: 'Saldo acumulado en USD' })).toHaveTextContent('USD 200,00');
+    expect(within(dolares).getByRole('group', { name: 'Saldo del mes en USD' })).toHaveTextContent('USD 200,00');
 
     const gastosUsd = screen.getByRole('list', { name: 'Gastos por categoría en USD' });
     fireEvent.click(within(gastosUsd).getByRole('button', { name: 'Auto: ver en qué se gastó' }));
@@ -217,6 +223,17 @@ describe('MonthlyReportView', () => {
     const h = setup();
     fireEvent.click(screen.getByRole('button', { name: 'Descargar PDF' }));
     expect(h.onExportPdf).toHaveBeenCalled();
+  });
+
+  it('opens the interactive 3D view of the month and closes it again', async () => {
+    const h = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Vista interactiva' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Vista interactiva de Noviembre 2026' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar PDF' }));
+    expect(h.onExportPdf).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar vista interactiva' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('hides amounts when privacy mode is on', () => {

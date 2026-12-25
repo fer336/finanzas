@@ -6,11 +6,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy import and_
 from typing import List, Optional
 from uuid import UUID
-from datetime import datetime, date
+from datetime import datetime
 from decimal import Decimal
 
 from app.models.db_models import BalanceInicial
-from app.repositories.movimientos_mensuales import month_range, resolve_anchor, sum_income_expenses
+from app.repositories.movimientos_mensuales import month_range, opening_balance, sum_income_expenses
 from app.repositories.objetivo_ahorro_repository import ObjetivoAhorroRepository
 from app.schemas.balance_inicial import BalanceInicialCreate, BalanceInicialUpdate
 
@@ -301,13 +301,9 @@ class BalanceInicialRepository:
 
     def calcular_balance_neto(self, usuario_id: UUID, mes: str, moneda: str = "ARS") -> dict:
         """
-        Balance neto real de un mes: el dinero que el usuario debería tener.
-
-        Ancla en el balance inicial configurado más reciente con mes <= al
-        mes objetivo, y le suma ingresos - gastos desde ese mes (inclusive)
-        hasta el fin del mes objetivo. Si no hay ancla configurada, arranca
-        en 0 desde la primera transacción registrada — así se comporta
-        correctamente para una cuenta recién reseteada.
+        Monthly balance of one month: that month's opening balance (the one
+        configured for that exact month, or 0) plus its income minus its
+        expenses. Nothing left over from previous months is carried forward.
 
         También expone "apartado_objetivos" (aportes positivos a objetivos
         abiertos que no vienen de una transacción) y "balance_disponible"
@@ -316,10 +312,9 @@ class BalanceInicialRepository:
         contarse como disponible. Los aportes generados por transacciones no se
         restan acá porque ya impactaron en ingresos/gastos.
         """
-        saldo_inicial, mes_ancla = resolve_anchor(self.db, usuario_id, mes, moneda)
-        fecha_desde = date.fromisoformat(f"{mes_ancla}-01") if mes_ancla else None
-
-        _, fecha_hasta = month_range(mes)
+        saldo_inicial = opening_balance(self.db, usuario_id, mes, moneda)
+        mes_ancla = mes
+        fecha_desde, fecha_hasta = month_range(mes)
 
         # Only movements of the requested currency, in their original amount.
         ingresos, gastos = sum_income_expenses(self.db, usuario_id, moneda, fecha_desde, fecha_hasta)

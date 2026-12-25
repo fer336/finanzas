@@ -71,6 +71,7 @@ describe('ModernTransactionsView document actions', () => {
     expect(within(kpi('Balance')).getByText('USD 250')).toBeInTheDocument();
     expect(within(kpi('Saldo')).getByText('$448.551')).toBeInTheDocument();
     expect(within(kpi('Saldo')).getByText('USD 250')).toBeInTheDocument();
+    expect(within(kpi('Saldo')).getByText('Saldo inicial + movimientos del mes')).toBeInTheDocument();
     expect(screen.getByText(/\+\s*USD 400/)).toBeInTheDocument();
   });
 

@@ -1,6 +1,6 @@
-import { Fragment, useState } from 'react';
+import { Fragment, Suspense, lazy, useState } from 'react';
 import PropTypes from 'prop-types';
-import { ChevronDown, ChevronLeft, ChevronRight, Download, Lock, Unlock } from 'lucide-react';
+import { Box, ChevronDown, ChevronLeft, ChevronRight, Download, Lock, Unlock } from 'lucide-react';
 import { useAmountVisibility } from '../../../contexts/AmountVisibilityContext';
 import { BalanceWaterfall, EvolutionChart } from './ReportCharts';
 import { CategoryLedger, CurrencyPanel } from './ReportSections';
@@ -8,6 +8,9 @@ import {
   formatMoney, monthLabel, monthName, percentChange, percentLabel, shiftMonth, signedPercent,
 } from './reportFormat';
 import './reportes.css';
+
+// three.js only loads when the interactive view is opened.
+const InteractiveReportView = lazy(() => import('./interactive/InteractiveReportView'));
 
 /**
  * MonthlyReportView — presentational monthly report, read month by month.
@@ -224,7 +227,7 @@ function CloseConfirmPanel({ mes, monedas, formatAmount, onConfirm, onCancel, bu
       <ul className="mt-2 space-y-1">
         {monedas.map((r) => (
           <li key={r.moneda}>
-            El saldo final <span className="font-mono font-semibold">{formatMoney(r.saldo_final, r.moneda, formatAmount)}</span> pasa a ser el saldo inicial de {siguiente}.
+            El saldo final <span className="font-mono font-semibold">{formatMoney(r.saldo_final, r.moneda, formatAmount)}</span> queda guardado. {siguiente} arranca en cero o con el saldo inicial que cargues.
           </li>
         ))}
         <li>No vas a poder cargar, editar ni borrar movimientos de este mes ni de los anteriores hasta reabrirlo.</li>
@@ -255,6 +258,7 @@ const MonthlyReportView = ({
 }) => {
   const { formatAmount } = useAmountVisibility();
   const [confirming, setConfirming] = useState(false);
+  const [interactive, setInteractive] = useState(false);
 
   const header = (
     <div className={`border-b-[3px] border-double border-[var(--title-rule)] ${isMobile ? 'mb-4 pb-3' : 'mb-6 pb-[18px]'}`}>
@@ -297,6 +301,9 @@ const MonthlyReportView = ({
           <Lock className="h-4 w-4" aria-hidden="true" /> Cerrar mes
         </button>
       )}
+      <button type="button" className={secondaryButton} onClick={() => setInteractive(true)}>
+        <Box className="h-4 w-4" aria-hidden="true" /> Vista interactiva
+      </button>
       <button type="button" className={secondaryButton} onClick={() => onExportPdf()}>
         <Download className="h-4 w-4" aria-hidden="true" /> Descargar PDF
       </button>
@@ -376,6 +383,18 @@ const MonthlyReportView = ({
       </div>
 
       {isMobile && <div className="mt-6">{actions}</div>}
+      {interactive && (
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-[95] flex items-center justify-center bg-background text-sm text-muted-foreground">Preparando la vista interactiva…</div>}>
+          <InteractiveReportView
+            mes={mes}
+            report={report}
+            primera={moneda}
+            formatAmount={formatAmount}
+            onClose={() => setInteractive(false)}
+            onExportPdf={onExportPdf}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

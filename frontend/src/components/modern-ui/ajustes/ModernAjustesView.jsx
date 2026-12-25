@@ -67,36 +67,6 @@ Switch.propTypes = {
   label: PropTypes.string,
 };
 
-// Toggle de pills — mismo patrón visual que Mensual/Acumulado en
-// ModernTransactionsView (activa en azul #4d699b, es un modo de "scope").
-const PillToggle = ({ options, value, onChange }) => (
-  <div className="inline-flex items-center gap-[3px] rounded-full border border-[#c8bf91] bg-card p-[3px] dark:border-[var(--border)]">
-    {options.map((opt) => (
-      <button
-        key={opt.value}
-        type="button"
-        onClick={() => onChange(opt.value)}
-        className={`rounded-full px-4 py-1.5 font-mono text-[12px] transition-colors duration-150 ${
-          value === opt.value
-            ? 'bg-[#4d699b] dark:bg-[var(--primary)] font-semibold text-[#e5ddb0]'
-            : 'text-[#43436c] hover:text-foreground dark:text-[var(--primary-foreground)]'
-        }`}
-      >
-        {opt.label}
-      </button>
-    ))}
-  </div>
-);
-
-PillToggle.propTypes = {
-  options: PropTypes.arrayOf(PropTypes.shape({
-    value: PropTypes.string.isRequired,
-    label: PropTypes.string.isRequired,
-  })).isRequired,
-  value: PropTypes.string.isRequired,
-  onChange: PropTypes.func.isRequired,
-};
-
 // Tabs de sección — mismo patrón que ModernInversionesView (fondo oscuro
 // #545464 en la pill activa, porque estos tabs cambian de contenido
 // completo en vez de filtrar un rango).
@@ -392,7 +362,6 @@ const ModernAjustesView = ({
   onDeletePaymentMethod,
 }) => {
   const isMobile = useIsMobile();
-  const settings = dashboardSettings || {};
   const [tab, setTab] = useState(loadTab);
 
   const handleTabChange = (value) => {
@@ -401,12 +370,6 @@ const ModernAjustesView = ({
       localStorage.setItem(AJUSTES_TAB_KEY, value);
     } catch { /* ignore */ }
   };
-
-  const setBalanceMode = (mode) => {
-    onDashboardSettingsChange && onDashboardSettingsChange({ ...settings, balanceMode: mode });
-  };
-
-  const balanceMode = settings.balanceMode === 'accumulated' ? 'accumulated' : 'monthly';
 
   return (
     <div className="min-h-screen">
@@ -429,21 +392,6 @@ const ModernAjustesView = ({
 
         {tab === 'general' && (
           <div className="flex flex-col gap-4">
-            {/* Modo de balance */}
-            <Section
-              title="Modo de balance"
-              description="Definí si el saldo del período muestra solo el mes actual o el acumulado histórico."
-            >
-              <PillToggle
-                options={[
-                  { value: 'monthly', label: 'Mensual' },
-                  { value: 'accumulated', label: 'Acumulado' },
-                ]}
-                value={balanceMode}
-                onChange={setBalanceMode}
-              />
-            </Section>
-
             {/* Acceso API externo */}
             <Section
               title="Acceso API externo"

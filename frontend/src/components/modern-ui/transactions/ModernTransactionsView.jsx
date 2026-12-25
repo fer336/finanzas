@@ -341,7 +341,7 @@ const ModernTransactionsView = ({
         label="Saldo"
         value={signedPesos(saldoArs)}
         secondary={saldoLines}
-        subtext="Acumulado al cierre"
+        subtext="Saldo inicial + movimientos del mes"
         borderColor="var(--primary)"
         valueColor="var(--foreground)"
       />

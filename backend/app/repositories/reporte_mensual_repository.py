@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 
 from app.models.db_models import (
     BalanceInicial,
-    CierreMensual,
     Categoria,
     MetodoPago,
     PagoPendiente,
@@ -24,8 +23,7 @@ from app.repositories.movimientos_mensuales import (
     amount_in_currency,
     currency_filter,
     month_range,
-    previous_month,
-    resolve_anchor,
+    opening_balance,
     sum_income_expenses,
 )
 
@@ -58,20 +56,8 @@ class ReporteMensualRepository:
     # Opening balance
     # ------------------------------------------------------------------
     def calcular_saldo_inicial(self, usuario_id: UUID, mes: str, moneda: str) -> Decimal:
-        """Opening balance of a month.
-
-        Starts from the closest known balance (configured opening balance or the
-        closing balance of a closed month, see resolve_anchor) and carries forward
-        every movement up to the end of the previous month. Without any known
-        balance it starts at 0 from the first movement, like calcular_balance_neto.
-        """
-        monto, desde_mes = resolve_anchor(self.db, usuario_id, mes, moneda)
-        if desde_mes == mes:
-            return monto
-        _, fin_mes_anterior = month_range(previous_month(mes))
-        desde = month_range(desde_mes)[0] if desde_mes else None
-        ingresos, gastos = sum_income_expenses(self.db, usuario_id, moneda, desde, fin_mes_anterior)
-        return monto + ingresos - gastos
+        """Opening balance of a month: the one configured for it, or 0 (no carry-over)."""
+        return opening_balance(self.db, usuario_id, mes, moneda)
 
     # ------------------------------------------------------------------
     # Monthly summary
@@ -120,32 +106,28 @@ class ReporteMensualRepository:
         }
 
     def monedas_del_mes(self, usuario_id: UUID, mes: str) -> List[str]:
-        """Currencies with any history up to the end of the month.
+        """Currencies with something in this month: a movement or an opening balance.
 
-        Movements on or before the month end, configured opening balances up to it,
-        or closes before it: a currency whose last movement is months old still has
-        a balance that must be reported and carried forward.
+        Balances are monthly, so a currency only used in earlier months has nothing to report.
         """
-        _, hasta = month_range(mes)
+        desde, hasta = month_range(mes)
         de_movimientos = (
             self.db.query(func.upper(func.coalesce(Transaccion.moneda, DEFAULT_CURRENCY)))
-            .filter(Transaccion.usuario_id == usuario_id, Transaccion.fecha_transaccion <= hasta)
+            .filter(
+                Transaccion.usuario_id == usuario_id,
+                Transaccion.fecha_transaccion >= desde,
+                Transaccion.fecha_transaccion <= hasta,
+            )
             .distinct()
             .all()
         )
         de_balances = (
             self.db.query(func.upper(BalanceInicial.moneda))
-            .filter(BalanceInicial.usuario_id == usuario_id, BalanceInicial.mes <= mes)
+            .filter(BalanceInicial.usuario_id == usuario_id, BalanceInicial.mes == mes)
             .distinct()
             .all()
         )
-        de_cierres = (
-            self.db.query(func.upper(CierreMensual.moneda))
-            .filter(CierreMensual.usuario_id == usuario_id, CierreMensual.mes < mes)
-            .distinct()
-            .all()
-        )
-        return sorted({row[0] for rows in (de_movimientos, de_balances, de_cierres) for row in rows})
+        return sorted({row[0] for rows in (de_movimientos, de_balances) for row in rows})
 
     # ------------------------------------------------------------------
     # Helpers

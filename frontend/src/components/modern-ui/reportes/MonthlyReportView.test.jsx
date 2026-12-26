@@ -9,11 +9,6 @@ function PrivacyControl() {
   return <button onClick={toggleAmountVisibility}>Privacidad</button>;
 }
 
-vi.mock('./interactive/balanceScene', () => ({
-  isWebGLAvailable: () => true,
-  createBalanceScene: () => ({ setModel: vi.fn(), select: vi.fn(), dispose: vi.fn() }),
-}));
-
 vi.mock('recharts', async (orig) => {
   const actual = await orig();
   return { ...actual, ResponsiveContainer: ({ children }) => <div style={{ width: 600, height: 260 }}>{children}</div> };
@@ -225,15 +220,51 @@ describe('MonthlyReportView', () => {
     expect(h.onExportPdf).toHaveBeenCalled();
   });
 
-  it('opens the interactive 3D view of the month and closes it again', async () => {
-    const h = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Vista interactiva' }));
+  it('leads with the waterfall and the expense split of each currency, before the ledgers', () => {
+    setup({
+      report: report({
+        monedas: [
+          resumen({
+            gastos_por_categoria: [
+              { id: 'c', nombre: 'Comida', color: '#e9444f', total: 200, porcentaje: 66.7 },
+              { id: 'l', nombre: 'Luz', color: '#3366cc', total: 100, porcentaje: 33.3 },
+            ],
+          }),
+          resumen({ moneda: 'USD', saldo_inicial: 10, total_ingresos: 0, total_gastos: 0, saldo_final: 10, resultado_mes: 0, cantidad_movimientos: 0, ingresos_por_categoria: [], gastos_por_categoria: [] }),
+        ],
+      }),
+    });
 
-    const dialog = await screen.findByRole('dialog', { name: 'Vista interactiva de Noviembre 2026' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar PDF' }));
-    expect(h.onExportPdf).toHaveBeenCalledTimes(1);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar vista interactiva' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const cascada = screen.getByRole('figure', { name: 'Cómo se armó el saldo en ARS' });
+    const pasos = within(cascada).getByRole('table', { name: 'Saldo del mes en ARS, paso a paso' });
+    expect(within(pasos).getAllByRole('row').map((r) => r.textContent)).toEqual([
+      'PasoMonto',
+      'Saldo inicial+ARS 1.000,00',
+      'Ingresos+ARS 500,00',
+      'Comida−ARS 200,00',
+      'Luz−ARS 100,00',
+      'Al terminar el mes+ARS 1.200,00',
+    ]);
+
+    const reparto = screen.getByRole('figure', { name: 'En qué se fue la plata en ARS' });
+    const items = within(reparto).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Comida');
+    expect(items[0]).toHaveTextContent('ARS 200,00');
+    expect(items[0]).toHaveTextContent('66,7%');
+    expect(items[1]).toHaveTextContent('Luz');
+
+    // A currency without movements this month gets no charts.
+    expect(screen.queryByRole('figure', { name: 'Cómo se armó el saldo en USD' })).not.toBeInTheDocument();
+    // Charts come first, the ledgers follow.
+    const ledger = screen.getByRole('heading', { name: 'Gastos' });
+    expect(cascada.compareDocumentPosition(ledger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(reparto.compareDocumentPosition(ledger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cascada.compareDocumentPosition(reparto) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('no longer offers the 3D view', () => {
+    setup();
+    expect(screen.queryByRole('button', { name: 'Vista interactiva' })).not.toBeInTheDocument();
   });
 
   it('hides amounts when privacy mode is on', () => {

@@ -1,22 +1,21 @@
-import { Fragment, Suspense, lazy, useState } from 'react';
+import { Fragment, useState } from 'react';
 import PropTypes from 'prop-types';
-import { Box, ChevronDown, ChevronLeft, ChevronRight, Download, Lock, Unlock } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Download, Lock, Unlock } from 'lucide-react';
 import { useAmountVisibility } from '../../../contexts/AmountVisibilityContext';
-import { BalanceWaterfall, EvolutionChart } from './ReportCharts';
+import { BalanceWaterfall, EvolutionChart, ExpenseSplitBar } from './ReportCharts';
 import { CategoryLedger, CurrencyPanel } from './ReportSections';
 import {
   formatMoney, monthLabel, monthName, percentChange, percentLabel, shiftMonth, signedPercent,
 } from './reportFormat';
 import './reportes.css';
 
-// three.js only loads when the interactive view is opened.
-const InteractiveReportView = lazy(() => import('./interactive/InteractiveReportView'));
-
 /**
  * MonthlyReportView — presentational monthly report, read month by month.
  * A panel per currency leads (result, income, expenses, savings and balance, pesos
- * and dollars side by side); then the income and expense ledgers, where every
- * category expands to its movements; then payment methods, due payments and charts.
+ * and dollars side by side); then, per currency with movements, the balance
+ * waterfall and the expense split; then the income and expense ledgers, where every
+ * category expands to its movements; then payment methods, due payments and the
+ * month-by-month chart.
  * Data and actions come from the container (ModernReportesView).
  */
 
@@ -258,7 +257,6 @@ const MonthlyReportView = ({
 }) => {
   const { formatAmount } = useAmountVisibility();
   const [confirming, setConfirming] = useState(false);
-  const [interactive, setInteractive] = useState(false);
 
   const header = (
     <div className={`border-b-[3px] border-double border-[var(--title-rule)] ${isMobile ? 'mb-4 pb-3' : 'mb-6 pb-[18px]'}`}>
@@ -301,9 +299,6 @@ const MonthlyReportView = ({
           <Lock className="h-4 w-4" aria-hidden="true" /> Cerrar mes
         </button>
       )}
-      <button type="button" className={secondaryButton} onClick={() => setInteractive(true)}>
-        <Box className="h-4 w-4" aria-hidden="true" /> Vista interactiva
-      </button>
       <button type="button" className={secondaryButton} onClick={() => onExportPdf()}>
         <Download className="h-4 w-4" aria-hidden="true" /> Descargar PDF
       </button>
@@ -357,7 +352,13 @@ const MonthlyReportView = ({
         </div>
       ) : (
         <>
-          <div className={`mt-10 grid gap-x-12 gap-y-10 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
+          {ordenadas.filter((m) => m.cantidad_movimientos > 0).map((m) => (
+            <section key={m.moneda} aria-label={`Gráficos de ${m.moneda}`} className="mt-10 space-y-8">
+              <BalanceWaterfall resumen={{ ...m, mes }} formatAmount={formatAmount} isMobile={isMobile} />
+              <ExpenseSplitBar resumen={m} formatAmount={formatAmount} isMobile={isMobile} />
+            </section>
+          ))}
+          <div className={`mt-12 grid gap-x-12 gap-y-10 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
             <CategoryLedger kind="ingreso" monedas={ordenadas} formatAmount={formatAmount} />
             <CategoryLedger kind="gasto" monedas={ordenadas} formatAmount={formatAmount} />
           </div>
@@ -372,9 +373,6 @@ const MonthlyReportView = ({
               )}
             </div>
           </div>
-          <div className="mt-12">
-            <BalanceWaterfall resumen={{ ...resumen, mes }} formatAmount={formatAmount} isMobile={isMobile} />
-          </div>
         </>
       )}
 
@@ -383,18 +381,6 @@ const MonthlyReportView = ({
       </div>
 
       {isMobile && <div className="mt-6">{actions}</div>}
-      {interactive && (
-        <Suspense fallback={<div role="status" className="fixed inset-0 z-[95] flex items-center justify-center bg-background text-sm text-muted-foreground">Preparando la vista interactiva…</div>}>
-          <InteractiveReportView
-            mes={mes}
-            report={report}
-            primera={moneda}
-            formatAmount={formatAmount}
-            onClose={() => setInteractive(false)}
-            onExportPdf={onExportPdf}
-          />
-        </Suspense>
-      )}
     </div>
   );
 };

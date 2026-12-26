@@ -79,32 +79,60 @@ export function signedPercent(value) {
 }
 
 /**
- * Waterfall of the month alone: income goes up from zero, each expense category
- * comes down, and the last bar is the month result. Beyond `maxCategories` the
- * smallest expense categories fold into "Otros gastos".
+ * Waterfall of the month: it starts at the opening balance loaded for this month
+ * (or at zero), income goes up, each expense category comes down, and the last
+ * bar is the balance at month end. Nothing is carried over from earlier months.
+ * Beyond `maxCategories` the smallest expense categories fold into "Otros gastos".
  */
 export function waterfallSteps(resumen, { maxCategories = 5 } = {}) {
   const steps = [];
-  let running = 0;
+  let running = Number(resumen.saldo_inicial) || 0;
+  if (running) {
+    steps.push({ key: 'saldo-inicial', label: 'Saldo inicial', kind: 'total', start: 0, end: running, value: running });
+  }
   if (resumen.total_ingresos) {
     steps.push({
       key: 'ingresos', label: 'Ingresos', kind: 'ingreso',
-      start: 0, end: resumen.total_ingresos, value: resumen.total_ingresos,
+      start: running, end: running + resumen.total_ingresos, value: resumen.total_ingresos,
     });
-    running = resumen.total_ingresos;
+    running += resumen.total_ingresos;
   }
-  const categorias = resumen.gastos_por_categoria || [];
-  const visibles = categorias.length > maxCategories ? categorias.slice(0, maxCategories - 1) : categorias;
-  const resto = categorias.slice(visibles.length).reduce((sum, c) => sum + c.total, 0);
-  const gastos = resto ? [...visibles, { id: 'otros', nombre: 'Otros gastos', total: resto }] : visibles;
-  for (const cat of gastos) {
+  for (const cat of foldCategories(resumen.gastos_por_categoria || [], maxCategories)) {
     steps.push({
       key: `gasto-${cat.id ?? cat.nombre}`, label: cat.nombre, kind: 'gasto',
       start: running, end: running - cat.total, value: -cat.total,
     });
     running -= cat.total;
   }
-  const resultado = monthResult(resumen);
-  steps.push({ key: 'resultado', label: 'Resultado', kind: 'total', start: 0, end: resultado, value: resultado });
+  const final = resumen.saldo_final ?? running;
+  steps.push({ key: 'saldo-final', label: 'Al terminar el mes', kind: 'total', start: 0, end: final, value: final });
   return steps;
+}
+
+/** Id of the folded bucket; cannot clash with a real category id. */
+export const OTHERS_ID = '__otros__';
+
+/** Largest first, without empty categories; beyond `max` the rest folds into "Otros gastos". */
+function foldCategories(categorias, max) {
+  const ordenadas = categorias
+    .filter((c) => Number(c.total) > 0)
+    .sort((a, b) => Number(b.total) - Number(a.total));
+  if (ordenadas.length <= max) return ordenadas;
+  const visibles = ordenadas.slice(0, max - 1);
+  const resto = ordenadas.slice(max - 1).reduce((sum, c) => sum + Number(c.total), 0);
+  return [...visibles, { id: OTHERS_ID, nombre: 'Otros gastos', color: null, total: resto }];
+}
+
+/** Share of the month's expenses per category, for the split bar. */
+export function expenseSplit(resumen, { maxSegments = 6 } = {}) {
+  const categorias = foldCategories(resumen?.gastos_por_categoria || [], maxSegments);
+  const total = categorias.reduce((sum, c) => sum + Number(c.total), 0);
+  if (!total) return [];
+  return categorias.map((c) => ({
+    id: c.id ?? c.nombre,
+    nombre: c.nombre,
+    color: c.color || null,
+    total: Number(c.total),
+    porcentaje: (Number(c.total) / total) * 100,
+  }));
 }

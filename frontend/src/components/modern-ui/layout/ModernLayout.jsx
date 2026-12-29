@@ -30,7 +30,7 @@ const ModernLayout = ({
     <div className="app-shell">
       <KanagawaDashboardBackground isDarkMode={isDarkMode} />
       {/* Nav superior (solo desktop) */}
-      <div className="dashboard-content hidden md:block">
+      <div className="dashboard-content dashboard-nav hidden md:block">
         <ModernTopNav
           currentView={currentView}
           onNavigate={onNavigate}

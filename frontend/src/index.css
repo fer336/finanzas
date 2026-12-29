@@ -415,6 +415,13 @@
   z-index: 1;
 }
 
+/* The app bar and its menus ("Más", account) must stay above the page. Both
+   wrappers are stacking contexts and the page comes later in the DOM, so at the
+   same z-index it painted over the open menus and took their clicks. */
+.dashboard-content.dashboard-nav {
+  z-index: 20;
+}
+
 .kanagawa-dashboard-background {
   position: fixed;
   inset: 0;

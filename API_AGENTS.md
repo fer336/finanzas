@@ -68,6 +68,7 @@ curl "https://<tu-dominio>/api/v1/reportes/analisis?mes=2026-12&meses=3" -H "Aut
 | Monedas del usuario | `/monedas-usuario` |
 | Balance neto | `/balance-inicial` *(`GET /neto` para el cálculo)* |
 | Reporte mensual | `/reportes/analisis?mes=YYYY-MM&meses=3`, `/reportes/mensual?mes=YYYY-MM`, `/reportes/evolucion?hasta=YYYY-MM&meses=12&moneda=ARS`, `POST /reportes/mensual/{mes}/cerrar`, `POST /reportes/mensual/{mes}/reabrir` |
+| Patrimonio | `/patrimonio?mes=YYYY-MM` (lo que tenés menos lo que debés, por moneda: dinero del mes, objetivos, préstamos y vencimientos impagos se calculan; el resto se carga a mano), `/patrimonio/items`, `POST /patrimonio/items`, `PATCH /patrimonio/items/{id}`, `DELETE /patrimonio/items/{id}` |
 | Registrar/deshacer pago | `/pagos/registrar`, `/pagos/deshacer/{id}` |
 | Subir archivo (MinIO) | `/files/upload` |
 

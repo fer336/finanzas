@@ -275,15 +275,17 @@ const ApiKeysSection = () => {
       )}
 
       <div className="overflow-hidden overflow-x-auto rounded-md border border-[#c8bf91] bg-card dark:border-[var(--border)]">
-        <table className="w-full min-w-[640px]">
+        <table className="w-full sm:min-w-[640px]">
           <thead>
             <tr className="border-b-2 border-[#c8bf91] dark:border-[var(--border)]">
               <th className="px-3.5 py-2.5 text-left font-mono text-[10.5px] uppercase text-[#625f55] dark:text-[var(--foreground)]" style={{ letterSpacing: '.08em' }}>Nombre</th>
-              <th className="px-3.5 py-2.5 text-left font-mono text-[10.5px] uppercase text-[#625f55] dark:text-[var(--foreground)]" style={{ letterSpacing: '.08em' }}>Prefijo</th>
+              <th className="hidden px-3.5 py-2.5 text-left font-mono text-[10.5px] uppercase text-[#625f55] sm:table-cell dark:text-[var(--foreground)]" style={{ letterSpacing: '.08em' }}>Prefijo</th>
               <th className="hidden px-3.5 py-2.5 text-left font-mono text-[10.5px] uppercase text-[#625f55] sm:table-cell dark:text-[var(--foreground)]" style={{ letterSpacing: '.08em' }}>Creado</th>
               <th className="hidden px-3.5 py-2.5 text-left font-mono text-[10.5px] uppercase text-[#625f55] sm:table-cell dark:text-[var(--foreground)]" style={{ letterSpacing: '.08em' }}>Último uso</th>
               <th className="px-3.5 py-2.5 text-left font-mono text-[10.5px] uppercase text-[#625f55] dark:text-[var(--foreground)]" style={{ letterSpacing: '.08em' }}>Estado</th>
-              <th className="px-3.5 py-2.5 text-right font-mono text-[10.5px] uppercase text-[#625f55] dark:text-[var(--foreground)]" style={{ letterSpacing: '.08em' }}>Acciones</th>
+              <th className="w-10 px-2 py-2.5 text-right font-mono text-[10.5px] uppercase text-[#625f55] sm:w-auto sm:px-3.5 dark:text-[var(--foreground)]" style={{ letterSpacing: '.08em' }}>
+                <span className="sr-only sm:not-sr-only">Acciones</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -303,10 +305,14 @@ const ApiKeysSection = () => {
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm bg-[#e4d794] dark:bg-[var(--card)]">
                           <KeyRound className="h-4 w-4 text-[#625f55] dark:text-[var(--foreground)]" />
                         </div>
-                        <span className="truncate font-serif text-[14.5px] font-semibold text-foreground">{k.nombre}</span>
+                        <div className="min-w-0">
+                          <span className="block truncate font-serif text-[14.5px] font-semibold text-foreground">{k.nombre}</span>
+                          {/* On phones the prefix column is hidden: show it under the name. */}
+                          <span className="block truncate font-mono text-[11px] text-[#43436c] sm:hidden dark:text-[var(--foreground)]">{k.key_prefix}…</span>
+                        </div>
                       </div>
                     </td>
-                    <td className="px-3.5 py-2.5">
+                    <td className="hidden px-3.5 py-2.5 sm:table-cell">
                       <span className="font-mono text-[12px] text-[#43436c] dark:text-[var(--foreground)]">{k.key_prefix}…</span>
                     </td>
                     <td className="hidden px-3.5 py-2.5 font-mono text-[11.5px] text-[#625f55] sm:table-cell dark:text-[var(--foreground)]">
@@ -324,17 +330,19 @@ const ApiKeysSection = () => {
                         {isRevoked ? 'Revocada' : 'Activa'}
                       </span>
                     </td>
-                    <td className="px-3.5 py-2.5">
+                    <td className="px-2 py-2.5 sm:px-3.5">
                       <div className="flex items-center justify-end gap-1">
                         {!isRevoked && (
                           <button
                             type="button"
                             onClick={() => handleRevoke(k.id)}
-                            className="flex items-center gap-1 rounded-sm px-1.5 py-1 text-[#625f55] opacity-0 transition-colors group-hover:opacity-100 hover:bg-black/5 hover:text-[#b83245] dark:text-[var(--foreground)] dark:hover:bg-white/5 dark:hover:text-[var(--destructive)]"
+                            aria-label={`Revocar API key ${k.nombre}`}
+                            className="flex items-center gap-1 rounded-sm px-1.5 py-1 text-[#625f55] transition-colors hover:bg-black/5 hover:text-[#b83245] focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 dark:text-[var(--foreground)] dark:hover:bg-white/5 dark:hover:text-[var(--destructive)]"
                             title="Revocar API key"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span className="text-[11.5px]">Revocar</span>
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            {/* Touch screens have no hover: on phones the button is always visible, icon only. */}
+                            <span className="hidden text-[11.5px] sm:inline">Revocar</span>
                           </button>
                         )}
                       </div>

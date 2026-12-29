@@ -46,6 +46,7 @@ const ModernCEDEARsView = lazy(() => import('./cedears/ModernCEDEARsView'));
 const ModernMonedasView = lazy(() => import('./monedas/ModernMonedasView'));
 const ModernInversionesView = lazy(() => import('./inversiones/ModernInversionesView'));
 const ModernReportesView = lazy(() => import('./reportes/ModernReportesView'));
+const ModernPatrimonioView = lazy(() => import('./patrimonio/ModernPatrimonioView'));
 const ModernAjustesView = lazy(() => import('./ajustes/ModernAjustesView'));
 
 // ====== LAZY LOADED MODALS (Solo se cargan cuando se abren) ======
@@ -1368,6 +1369,9 @@ const ModernMissionControl = ({ onNavigate, initialView = 'dashboard' }) => {
         return (
           <ModernReportesView onAddMovement={handleNewTransaction} />
         );
+
+      case 'patrimonio':
+        return <ModernPatrimonioView />;
 
       case 'ajustes':
         return (

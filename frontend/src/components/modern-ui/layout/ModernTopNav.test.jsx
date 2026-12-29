@@ -24,6 +24,14 @@ describe('ModernTopNav', () => {
     expect(screen.queryByRole('group', { name: 'Más secciones' })).not.toBeInTheDocument();
   });
 
+  it('opens Patrimonio from "Más"', () => {
+    const { onNavigate } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Más secciones' }));
+    const menu = screen.getByRole('group', { name: 'Más secciones' });
+    fireEvent.click(within(menu).getByRole('button', { name: 'Patrimonio' }));
+    expect(onNavigate).toHaveBeenCalledWith('patrimonio');
+  });
+
   it('marks "Más" as current when one of its sections is open', () => {
     setup({ currentView: 'inversiones' });
     expect(screen.getByRole('button', { name: 'Más secciones' })).toHaveAttribute('aria-current', 'page');

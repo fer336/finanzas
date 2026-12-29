@@ -618,3 +618,53 @@ class BalanceInicial(Base):
             "creado_en": self.creado_en.isoformat(),
             "actualizado_en": self.actualizado_en.isoformat(),
         }
+
+
+class PatrimonioItem(Base):
+    """Asset or liability the user records by hand for the net worth view.
+
+    Money the app already tracks (monthly balance, savings goals, loans and
+    unpaid bills) is computed, not stored here; this holds the rest: a car,
+    a house, investments, a credit card balance.
+    """
+
+    __tablename__ = "patrimonio_items"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    usuario_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("usuarios.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    tipo = Column(String(10), nullable=False)  # activo | pasivo
+    nombre = Column(String(120), nullable=False)
+    categoria = Column(String(30), nullable=False, default="otro")
+    moneda = Column(String(10), nullable=False, default="ARS")
+    monto = Column(Numeric(15, 2), nullable=False, default=0)
+    notas = Column(Text, nullable=True)
+    creado_en = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    actualizado_en = Column(
+        DateTime(timezone=True),
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+        nullable=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint("tipo IN ('activo', 'pasivo')", name="check_patrimonio_tipo"),
+        CheckConstraint("monto >= 0", name="check_patrimonio_monto_positive"),
+    )
+
+    def to_dict(self):
+        return {
+            "id": str(self.id),
+            "tipo": self.tipo,
+            "nombre": self.nombre,
+            "categoria": self.categoria,
+            "moneda": self.moneda,
+            "monto": float(self.monto),
+            "notas": self.notas,
+            "creado_en": self.creado_en.isoformat() if self.creado_en else None,
+            "actualizado_en": self.actualizado_en.isoformat() if self.actualizado_en else None,
+        }

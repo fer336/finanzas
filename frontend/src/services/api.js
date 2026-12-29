@@ -697,6 +697,32 @@ const reportesMensualesApi = {
 };
 
 // ═══════════════════════════════════════════════════════════════
+// 🏦 PATRIMONIO (lo que tenés menos lo que debés, por moneda)
+// ═══════════════════════════════════════════════════════════════
+const patrimonioApi = {
+  // Net worth per currency for a month (default: current month)
+  async get(mes) {
+    return await apiRequest('/patrimonio', { params: { mes } });
+  },
+
+  async listItems() {
+    return await apiRequest('/patrimonio/items');
+  },
+
+  async createItem(data) {
+    return await apiRequest('/patrimonio/items', { method: 'POST', data });
+  },
+
+  async updateItem(id, data) {
+    return await apiRequest(`/patrimonio/items/${id}`, { method: 'PATCH', data });
+  },
+
+  async deleteItem(id) {
+    return await apiRequest(`/patrimonio/items/${id}`, { method: 'DELETE' });
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════
 // 📤 EXPORTAR TODOS LOS SERVICIOS
 // ═══════════════════════════════════════════════════════════════
 const apiServices = {
@@ -712,7 +738,8 @@ const apiServices = {
   monedasApi,
   apiKeysApi,
   balanceInicialApi,
-  reportesMensualesApi
+  reportesMensualesApi,
+  patrimonioApi
 };
 
 debugLog('✅ API Services initialized with FastAPI backend');

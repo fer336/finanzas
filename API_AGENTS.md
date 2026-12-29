@@ -41,6 +41,19 @@ La API key (`fk_live_...`) se genera desde la web: Ajustes → General → "Acce
 - **Meses cerrados**: `POST /reportes/mensual/{YYYY-MM}/cerrar` congela el balance del mes por moneda. Los balances son mensuales: cada mes arranca en 0 o en el saldo inicial cargado para ese mes, y nada de lo que sobra se pasa al mes siguiente (lo mismo vale para `/balance-inicial/neto` y `/reportes/evolucion`). Mientras el mes está cerrado, crear, editar o borrar movimientos con fecha en ese mes (incluye `/pagos/registrar`, `/pagos/deshacer`, `/prestamos`, cargas masivas) y tocar el saldo inicial de ese mes o de uno anterior responde **409** con `detail` explicando el motivo. Solo se cierran meses terminados, en orden, y solo se puede reabrir el último cerrado (`POST /reportes/mensual/{YYYY-MM}/reabrir`).
 - **Resultado del mes**: cada moneda de `GET /reportes/mensual` trae `resultado_mes` (ingresos − gastos de ese mes, sin arrastrar saldos), `tasa_ahorro` (porcentaje de los ingresos que quedó; `null` si no hubo ingresos) y, en cada categoría, `total_mes_anterior`. `comparacion_mes_anterior` trae los mismos totales del mes anterior. `GET /reportes/evolucion` agrega `resultado_mes` por mes. El saldo acumulado sigue en `saldo_inicial` y `saldo_final`.
 
+## Analizar reportes
+
+Para analizar los balances usá `GET /reportes/analisis?mes=YYYY-MM&meses=N` (`meses` de 1 a 12, por defecto 1; el período termina en `mes`). Es de solo lectura y trae todo en una llamada:
+
+- `formato`: `finanzas.reporte-analisis/v1`, para validar que entendés la respuesta.
+- `guia`: qué significa cada campo (saldos mensuales sin arrastre, monedas separadas, conversiones, meses cerrados).
+- `resumen_por_moneda`: ingresos, gastos, resultado, tasa de ahorro y gastos por categoría de todo el período, por moneda.
+- `meses`: el reporte de cada mes, igual al de `/reportes/mensual` (sin los campos de los botones de la app), con cada movimiento por categoría.
+
+```bash
+curl "https://<tu-dominio>/api/v1/reportes/analisis?mes=2026-12&meses=3" -H "Authorization: Bearer fk_live_..."
+```
+
 ## Endpoints principales
 
 | Recurso | Prefijo |
@@ -54,7 +67,7 @@ La API key (`fk_live_...`) se genera desde la web: Ajustes → General → "Acce
 | Presupuestos | `/presupuestos` |
 | Monedas del usuario | `/monedas-usuario` |
 | Balance neto | `/balance-inicial` *(`GET /neto` para el cálculo)* |
-| Reporte mensual | `/reportes/mensual?mes=YYYY-MM`, `/reportes/evolucion?hasta=YYYY-MM&meses=12&moneda=ARS`, `POST /reportes/mensual/{mes}/cerrar`, `POST /reportes/mensual/{mes}/reabrir` |
+| Reporte mensual | `/reportes/analisis?mes=YYYY-MM&meses=3`, `/reportes/mensual?mes=YYYY-MM`, `/reportes/evolucion?hasta=YYYY-MM&meses=12&moneda=ARS`, `POST /reportes/mensual/{mes}/cerrar`, `POST /reportes/mensual/{mes}/reabrir` |
 | Registrar/deshacer pago | `/pagos/registrar`, `/pagos/deshacer/{id}` |
 | Subir archivo (MinIO) | `/files/upload` |
 

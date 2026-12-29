@@ -92,9 +92,10 @@ const NAV_ITEMS = [
   },
 ];
 
-// Below this width the bar cannot hold every pill plus search and actions: the
+// Below 1600px the bar cannot hold every pill plus search and actions: the
 // secondary sections move to "Más" and the search collapses to an icon.
-const WIDE = 'min-[1600px]';
+// Tailwind only generates classes it finds written out in full, so the
+// breakpoint variants below are spelled literally, never built from a variable.
 const SECONDARY_ITEMS = NAV_ITEMS.filter((item) => item.secondary);
 
 function useDismiss(open, ref, close) {
@@ -163,7 +164,7 @@ const ModernTopNav = ({
 
   return (
     <nav
-      className={`kanagawa-card kanagawa-app-bar flex items-center gap-4 px-5 py-[14px] ${WIDE}:gap-[26px] ${WIDE}:px-[34px]`}
+      className={`kanagawa-card kanagawa-app-bar flex items-center gap-4 px-5 py-[14px] min-[1600px]:gap-[26px] min-[1600px]:px-[34px]`}
     >
       {/* Wordmark */}
       <button
@@ -185,7 +186,7 @@ const ModernTopNav = ({
               type="button"
               aria-current={isActive ? 'page' : undefined}
               onClick={() => navigate(item.view)}
-              className={`${item.secondary ? `hidden ${WIDE}:flex` : 'flex'} shrink-0 items-center gap-1.5 rounded-full px-3.5 py-[7px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              className={`${item.secondary ? 'hidden min-[1600px]:flex' : 'flex'} shrink-0 items-center gap-1.5 rounded-full px-3.5 py-[7px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 isActive
                   ? 'bg-primary font-semibold text-primary-foreground'
                   : 'text-secondary-foreground hover:bg-card-hover dark:text-muted-foreground'
@@ -207,7 +208,7 @@ const ModernTopNav = ({
           );
         })}
 
-        <div className={`relative ${WIDE}:hidden`} ref={moreRef}>
+        <div className="relative min-[1600px]:hidden" ref={moreRef}>
           <button
             type="button"
             aria-label="Más secciones"
@@ -255,7 +256,7 @@ const ModernTopNav = ({
 
       {/* Right side: buscar + acción primaria + utilidades */}
       <div className="ml-auto flex shrink-0 items-center gap-2.5">
-        <div className={`relative hidden ${WIDE}:block`}>
+        <div className="relative hidden min-[1600px]:block">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             type="text"
@@ -267,7 +268,7 @@ const ModernTopNav = ({
           />
         </div>
 
-        <div className={`relative ${WIDE}:hidden`} ref={searchRef}>
+        <div className="relative min-[1600px]:hidden" ref={searchRef}>
           {searchOpen || searchValue ? (
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

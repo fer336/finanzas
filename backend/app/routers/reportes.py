@@ -4,10 +4,12 @@ Monthly balance report endpoints (accountant-style, per currency).
 GET  /mensual?mes=YYYY-MM            report of every currency of the month: month result
                                      (income - expenses), savings rate and the previous month
 GET  /evolucion?hasta=YYYY-MM&meses= income, expenses, month result and closing balance per month
+GET  /analisis?mes=YYYY-MM&meses=    read-only, self-describing payload for external agents
+                                     (authenticate with an API key: "Authorization: Bearer fk_live_...")
 POST /mensual/{mes}/cerrar           close a finished month (frozen snapshot)
 POST /mensual/{mes}/reabrir          reopen the latest closed month
 """
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import UUID
 
@@ -162,6 +164,107 @@ def get_evolucion(
         mes = next_month(mes)
 
     return _json({"moneda": moneda, "meses": puntos})
+
+
+ANALISIS_FORMATO = "finanzas.reporte-analisis/v1"
+
+# Field guide shipped with every analysis payload, so an agent reads the numbers right.
+ANALISIS_GUIA = {
+    "descripcion": (
+        "Balance mensual de finanzas personales, por moneda. Cada moneda se informa por separado: "
+        "no se suman pesos con dólares. Los saldos son mensuales y no arrastran dinero de un mes al otro."
+    ),
+    "campos": {
+        "saldo_inicial": "Saldo cargado a mano al empezar el mes en esa moneda (0 si no se cargó).",
+        "total_ingresos": "Suma de ingresos del mes en esa moneda.",
+        "total_gastos": "Suma de gastos del mes en esa moneda, en positivo.",
+        "saldo_final": "saldo_inicial + total_ingresos - total_gastos.",
+        "resultado_mes": "total_ingresos - total_gastos.",
+        "tasa_ahorro": "Porcentaje de los ingresos que quedó sin gastar; null si no hubo ingresos.",
+        "ingresos_por_categoria / gastos_por_categoria": (
+            "Totales por categoría con su porcentaje, el total del mes anterior y cada movimiento "
+            "(fecha, descripcion, monto)."
+        ),
+        "movimientos[].convertido_de": (
+            "Presente cuando el movimiento se cargó en otra moneda y se convirtió: moneda, monto original y tasa."
+        ),
+        "gastos_por_metodo_pago": "Gastos agrupados por método de pago.",
+        "vencimientos": "Pagos con vencimiento en el mes y su estado (pendiente o pagado).",
+        "aportes_objetivos": "Dinero aportado a objetivos de ahorro; ya está incluido en total_gastos.",
+        "estado": "abierto: cálculo en vivo. cerrado: foto congelada al cerrar el mes.",
+        "resumen_por_moneda": "Totales de todo el período por moneda, con los gastos por categoría acumulados.",
+    },
+}
+
+# Fields that only drive the app's buttons; an agent has no use for them.
+_CAMPOS_SOLO_UI = ("puede_cerrar", "motivo_no_cerrable", "puede_reabrir")
+
+
+def _resumen_periodo(meses: list) -> list:
+    """Totals of the whole period per currency, with expenses by category added up."""
+    por_moneda: dict = {}
+    for reporte_mes in meses:
+        for item in reporte_mes["monedas"]:
+            acc = por_moneda.setdefault(
+                item["moneda"], {"total_ingresos": 0.0, "total_gastos": 0.0, "categorias": {}}
+            )
+            acc["total_ingresos"] += item["total_ingresos"]
+            acc["total_gastos"] += item["total_gastos"]
+            for cat in item.get("gastos_por_categoria") or []:
+                acc["categorias"][cat["nombre"]] = acc["categorias"].get(cat["nombre"], 0.0) + cat["total"]
+
+    resumen = []
+    for moneda in sorted(por_moneda):
+        acc = por_moneda[moneda]
+        ingresos, gastos = round(acc["total_ingresos"], 2), round(acc["total_gastos"], 2)
+        categorias = sorted(acc["categorias"].items(), key=lambda kv: kv[1], reverse=True)
+        resumen.append({
+            "moneda": moneda,
+            "total_ingresos": ingresos,
+            "total_gastos": gastos,
+            "resultado": round(ingresos - gastos, 2),
+            "tasa_ahorro": round((ingresos - gastos) / ingresos * 100, 1) if ingresos else None,
+            "gastos_por_categoria": [
+                {
+                    "nombre": nombre,
+                    "total": round(total, 2),
+                    "porcentaje": round(total / gastos * 100, 1) if gastos else 0.0,
+                }
+                for nombre, total in categorias
+            ],
+        })
+    return resumen
+
+
+@router.get("/analisis")
+def get_analisis(
+    current_user: CurrentUser,
+    mes: str = Query(..., pattern=MES_PATTERN, description="Last month of the period (YYYY-MM)"),
+    meses: int = Query(1, ge=1, le=12, description="How many months up to `mes` (1-12)"),
+    db: Session = Depends(get_db),
+):
+    """Read-only monthly balance reports for an external agent, with a field guide."""
+    inicio = mes
+    for _ in range(meses - 1):
+        inicio = previous_month(inicio)
+
+    periodo = []
+    actual = inicio
+    for _ in range(meses):
+        reporte_mes = _reporte_mensual(db, current_user.id, actual)
+        for campo in _CAMPOS_SOLO_UI:
+            reporte_mes.pop(campo, None)
+        periodo.append(reporte_mes)
+        actual = next_month(actual)
+
+    return {
+        "formato": ANALISIS_FORMATO,
+        "generado_en": datetime.now(timezone.utc).isoformat(),
+        "periodo": {"desde": inicio, "hasta": mes, "meses": meses},
+        "guia": ANALISIS_GUIA,
+        "resumen_por_moneda": _resumen_periodo(periodo),
+        "meses": periodo,
+    }
 
 
 @router.post("/mensual/{mes}/cerrar")

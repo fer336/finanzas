@@ -166,3 +166,69 @@ def test_evolution_returns_consecutive_months(client, db, usuario):
 
 def test_evolution_limits_range(client):
     assert client.get("/api/v1/reportes/evolucion", params={"hasta": "2026-11", "meses": 25}).status_code == 422
+
+
+def test_analysis_endpoint_returns_self_describing_months_for_an_agent(client, db, usuario):
+    comida = Categoria(id=uuid4(), nombre="Comida", tipo="gasto", usuario_id=usuario.id)
+    sueldo = Categoria(id=uuid4(), nombre="Sueldo", tipo="ingreso", usuario_id=usuario.id)
+    db.add_all([comida, sueldo])
+    db.flush()
+    tx(db, usuario, "ingreso", 1000, date(2026, 10, 1), categoria=sueldo)
+    tx(db, usuario, "gasto", 300, date(2026, 10, 5), categoria=comida)
+    tx(db, usuario, "ingreso", 2000, date(2026, 11, 1), categoria=sueldo)
+    tx(db, usuario, "gasto", 500, date(2026, 11, 5), categoria=comida)
+    tx(db, usuario, "ingreso", 40, date(2026, 11, 7), moneda="USD")
+
+    resp = client.get("/api/v1/reportes/analisis", params={"mes": "2026-11", "meses": 2})
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["formato"] == "finanzas.reporte-analisis/v1"
+    assert body["periodo"] == {"desde": "2026-10", "hasta": "2026-11", "meses": 2}
+    assert "saldo_inicial" in body["guia"]["campos"]
+    assert [m["mes"] for m in body["meses"]] == ["2026-10", "2026-11"]
+    nov = body["meses"][1]
+    assert set(nov) == {"mes", "estado", "cerrado_en", "monedas"}
+    ars_nov = next(m for m in nov["monedas"] if m["moneda"] == "ARS")
+    assert ars_nov["gastos_por_categoria"][0]["movimientos"][0]["monto"] == 500.0
+
+    resumen = {r["moneda"]: r for r in body["resumen_por_moneda"]}
+    assert set(resumen) == {"ARS", "USD"}
+    ars = resumen["ARS"]
+    assert (ars["total_ingresos"], ars["total_gastos"], ars["resultado"], ars["tasa_ahorro"]) == (3000.0, 800.0, 2200.0, 73.3)
+    assert ars["gastos_por_categoria"] == [{"nombre": "Comida", "total": 800.0, "porcentaje": 100.0}]
+    assert resumen["USD"]["total_ingresos"] == 40.0
+
+
+def test_analysis_endpoint_defaults_to_one_month_and_limits_range(client):
+    one = client.get("/api/v1/reportes/analisis", params={"mes": "2026-11"})
+    assert one.status_code == 200, one.text
+    assert one.json()["periodo"] == {"desde": "2026-11", "hasta": "2026-11", "meses": 1}
+    assert client.get("/api/v1/reportes/analisis", params={"mes": "2026-11", "meses": 13}).status_code == 422
+    assert client.get("/api/v1/reportes/analisis", params={"mes": "2026-13"}).status_code == 422
+
+
+def test_analysis_endpoint_accepts_an_api_key_and_rejects_anonymous_calls(db):
+    from fastapi.testclient import TestClient
+
+    from app.database import get_db
+    from app.models.db_models import Usuario
+    from app.repositories.api_key_repository import ApiKeyRepository
+    from main import app
+
+    # The shared fixture's @test.local address fails the User email check of real auth.
+    agente = Usuario(id=uuid4(), email=f"agente-{uuid4().hex[:8]}@example.com", full_name="Agente")
+    db.add(agente)
+    db.flush()
+    _, raw_key = ApiKeyRepository(db).create(agente.id, "agente")
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        with TestClient(app, raise_server_exceptions=False) as c:
+            ok = c.get("/api/v1/reportes/analisis", params={"mes": "2026-11"},
+                       headers={"Authorization": f"Bearer {raw_key}"})
+            anonymous = c.get("/api/v1/reportes/analisis", params={"mes": "2026-11"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert ok.status_code == 200, ok.text
+    assert anonymous.status_code == 401

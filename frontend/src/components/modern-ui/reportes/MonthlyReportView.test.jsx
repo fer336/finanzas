@@ -267,6 +267,18 @@ describe('MonthlyReportView', () => {
     expect(screen.queryByRole('button', { name: 'Vista interactiva' })).not.toBeInTheDocument();
   });
 
+  it('opens the balance report on screen and downloads it from there', () => {
+    const { onExportPdf } = setup();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ver reporte' }));
+    const dialog = screen.getByRole('dialog', { name: 'Balance de Noviembre 2026' });
+    expect(within(dialog).getByRole('table', { name: 'Saldo al terminar el mes' })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Descargar PDF' }));
+    expect(onExportPdf).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar vista previa' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('hides amounts when privacy mode is on', () => {
     setup();
     fireEvent.click(screen.getByRole('button', { name: 'Privacidad' }));

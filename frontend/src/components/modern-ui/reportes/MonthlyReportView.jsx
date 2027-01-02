@@ -217,7 +217,19 @@ function DueTable({ resumen, formatAmount, isMobile }) {
 }
 
 function CloseConfirmPanel({ mes, monedas, formatAmount, onConfirm, onCancel, busy }) {
+  const [acumular, setAcumular] = useState(false);
   const siguiente = monthLabel(shiftMonth(mes, 1));
+  const sobrantes = monedas.filter((r) => r.saldo_final > 0);
+  const opciones = [
+    { value: false, label: 'Empezar de 0', detail: `${siguiente} arranca sin saldo.` },
+    {
+      value: true,
+      label: 'Acumular lo que sobró',
+      detail: sobrantes.length
+        ? `${siguiente} arranca con ${sobrantes.map((r) => formatMoney(r.saldo_final, r.moneda, formatAmount)).join(' y ')}.`
+        : 'No quedó saldo a favor para acumular.',
+    },
+  ];
   return (
     <section
       role="region"
@@ -228,13 +240,38 @@ function CloseConfirmPanel({ mes, monedas, formatAmount, onConfirm, onCancel, bu
       <ul className="mt-2 space-y-1">
         {monedas.map((r) => (
           <li key={r.moneda}>
-            El saldo final <span className="font-mono font-semibold">{formatMoney(r.saldo_final, r.moneda, formatAmount)}</span> queda guardado. {siguiente} arranca en cero o con el saldo inicial que cargues.
+            El saldo final <span className="font-mono font-semibold">{formatMoney(r.saldo_final, r.moneda, formatAmount)}</span> queda guardado.
           </li>
         ))}
         <li>No vas a poder cargar, editar ni borrar movimientos de este mes ni de los anteriores hasta reabrirlo.</li>
       </ul>
+      <fieldset className="mt-4" disabled={busy}>
+        <legend className="font-semibold">¿Cómo empieza {siguiente}?</legend>
+        <div className="mt-2 space-y-2">
+          {opciones.map(({ value, label, detail }) => {
+            const sinSobrante = value && sobrantes.length === 0;
+            return (
+              <label key={label} className={`flex items-start gap-2.5 ${sinSobrante ? 'opacity-60' : 'cursor-pointer'}`}>
+                <input
+                  type="radio"
+                  name="inicio-mes-siguiente"
+                  className="mt-1 border-border text-primary focus:ring-ring"
+                  checked={acumular === value}
+                  disabled={sinSobrante}
+                  onChange={() => setAcumular(value)}
+                />
+                <span>
+                  <span className="font-medium">{label}</span>
+                  <span className="block text-[13px] text-muted-foreground">{detail}</span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-[13px] text-muted-foreground">Si ya le cargaste un saldo inicial a {siguiente}, se respeta ese.</p>
+      </fieldset>
       <div className="mt-4 flex flex-wrap gap-2">
-        <button type="button" className={primaryButton} onClick={onConfirm} disabled={busy}>
+        <button type="button" className={primaryButton} onClick={() => onConfirm(acumular)} disabled={busy}>
           {busy ? 'Cerrando…' : 'Confirmar cierre'}
         </button>
         <button type="button" className={secondaryButton} onClick={onCancel} disabled={busy}>Cancelar</button>
@@ -323,7 +360,12 @@ const MonthlyReportView = ({
       {cerrado && report.cerrado_en && (
         <p className="mb-4 text-[13px] text-muted-foreground">
           Cerrado el {new Date(report.cerrado_en).toLocaleDateString('es-AR')}. Los movimientos de este mes y de los anteriores están bloqueados.
+          {report.saldo_acumulado === true && ` Lo que sobró pasó a ${monthLabel(shiftMonth(mes, 1))}.`}
+          {report.saldo_acumulado === false && ` Lo que sobró no se acumuló en ${monthLabel(shiftMonth(mes, 1))}.`}
         </p>
+      )}
+      {cerrado && !report.puede_reabrir && report.motivo_no_reabrible && (
+        <p className="mb-4 text-[13px] text-muted-foreground">{report.motivo_no_reabrible}</p>
       )}
       {actionError && (
         <p role="alert" className="mb-4 rounded-[6px] border border-[var(--overdue-border)] bg-[var(--overdue-surface)] px-3 py-2 text-sm text-[var(--overdue-text)]">
@@ -338,7 +380,7 @@ const MonthlyReportView = ({
             formatAmount={formatAmount}
             busy={busy}
             onCancel={() => setConfirming(false)}
-            onConfirm={async () => { await onCloseMonth(); setConfirming(false); }}
+            onConfirm={async (acumular) => { await onCloseMonth(acumular); setConfirming(false); }}
           />
         </div>
       )}

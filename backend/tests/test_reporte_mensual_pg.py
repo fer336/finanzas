@@ -442,3 +442,60 @@ def test_movements_converted_from_usd_say_so_with_their_rate(db, usuario):
     assert [(m["monto"], m["convertido_de"]) for m in usd["ingresos_por_categoria"][0]["movimientos"]] == [
         (Decimal("200"), None),
     ]
+
+
+# ---------------------------------------------------------------------------
+# Close with the leftover carried into the next month
+# ---------------------------------------------------------------------------
+
+def test_close_with_carry_over_opens_next_month_with_the_leftover(db, usuario):
+    add_opening(db, usuario, "2026-10", 1000)
+    add_tx(db, usuario, "gasto", 300, date(2026, 10, 5))
+    add_opening(db, usuario, "2026-10", 50, "USD")  # leftover without movements next month
+    cierres = CierreMensualRepository(db)
+
+    cierres.cerrar(usuario.id, "2026-10", hoy=HOY, acumular_saldo=True)
+
+    reporte = ReporteMensualRepository(db)
+    assert reporte.calcular_resumen_mensual(usuario.id, "2026-11", "ARS")["saldo_inicial"] == Decimal("700")
+    assert reporte.monedas_del_mes(usuario.id, "2026-11") == ["ARS", "USD"]
+    assert BalanceInicialRepository(db).calcular_balance_neto(usuario.id, "2026-11", "USD")["balance_neto"] == 50.0
+    # Only the month right after the close receives it until that one is closed too.
+    assert reporte.calcular_saldo_inicial(usuario.id, "2026-12", "ARS") == Decimal("0")
+
+    add_tx(db, usuario, "ingreso", 100, date(2026, 11, 5))
+    cierres.cerrar(usuario.id, "2026-11", hoy=HOY, acumular_saldo=True)
+    assert cierres.get_snapshot(usuario.id, "2026-11", "ARS")["saldo_final"] == Decimal("800")
+    assert reporte.calcular_saldo_inicial(usuario.id, "2026-12", "ARS") == Decimal("800")
+
+
+def test_carry_over_ignores_negative_balances(db, usuario):
+    add_tx(db, usuario, "gasto", 300, date(2026, 11, 5), moneda="USD")
+    CierreMensualRepository(db).cerrar(usuario.id, "2026-11", hoy=HOY, acumular_saldo=True)
+
+    reporte = ReporteMensualRepository(db)
+    assert reporte.calcular_saldo_inicial(usuario.id, "2026-12", "USD") == Decimal("0")
+    assert reporte.monedas_del_mes(usuario.id, "2026-12") == []
+
+
+def test_configured_opening_balance_wins_over_the_carried_one(db, usuario):
+    add_tx(db, usuario, "ingreso", 300, date(2026, 11, 5))
+    add_opening(db, usuario, "2026-12", 0)
+    CierreMensualRepository(db).cerrar(usuario.id, "2026-11", hoy=HOY, acumular_saldo=True)
+
+    assert ReporteMensualRepository(db).calcular_saldo_inicial(usuario.id, "2026-12", "ARS") == Decimal("0")
+
+
+def test_reopening_undoes_the_carry_over_and_closing_again_uses_the_fixed_month(db, usuario):
+    add_tx(db, usuario, "ingreso", 300, date(2026, 11, 5))
+    cierres = CierreMensualRepository(db)
+    reporte = ReporteMensualRepository(db)
+    cierres.cerrar(usuario.id, "2026-11", hoy=HOY, acumular_saldo=True)
+
+    cierres.reabrir(usuario.id, "2026-11")
+    assert reporte.calcular_saldo_inicial(usuario.id, "2026-12", "ARS") == Decimal("0")
+
+    TransaccionRepository(db).create({"usuario_id": usuario.id, "tipo": "gasto", "monto": -100, "monto_ars": -100,
+                                      "moneda": "ARS", "fecha_transaccion": date(2026, 11, 30)})
+    cierres.cerrar(usuario.id, "2026-11", hoy=HOY, acumular_saldo=True)
+    assert reporte.calcular_saldo_inicial(usuario.id, "2026-12", "ARS") == Decimal("200")

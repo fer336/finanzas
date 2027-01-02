@@ -302,8 +302,8 @@ class BalanceInicialRepository:
     def calcular_balance_neto(self, usuario_id: UUID, mes: str, moneda: str = "ARS") -> dict:
         """
         Monthly balance of one month: that month's opening balance (the one
-        configured for that exact month, or 0) plus its income minus its
-        expenses. Nothing left over from previous months is carried forward.
+        configured for that exact month, the leftover carried by the close of
+        the previous month, or 0) plus its income minus its expenses.
 
         También expone "apartado_objetivos" (aportes positivos a objetivos
         abiertos que no vienen de una transacción) y "balance_disponible"

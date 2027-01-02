@@ -43,7 +43,7 @@ const ModernReportesView = ({ onAddMovement }) => {
   const onActionError = (error) => setActionError(error?.message || 'No se pudo completar la acción.');
 
   const closeMutation = useMutation({
-    mutationFn: () => apiServices.reportesMensualesApi.cerrar(mes),
+    mutationFn: (acumularSaldo) => apiServices.reportesMensualesApi.cerrar(mes, acumularSaldo),
     onSuccess: onActionSuccess,
     onError: onActionError,
   });
@@ -74,7 +74,7 @@ const ModernReportesView = ({ onAddMovement }) => {
       busy={closeMutation.isPending || reopenMutation.isPending}
       isMobile={isMobile}
       onChangeMonth={(m) => { setActionError(null); setMes(m); }}
-      onCloseMonth={() => closeMutation.mutateAsync().catch(() => {})}
+      onCloseMonth={(acumularSaldo) => closeMutation.mutateAsync(acumularSaldo).catch(() => {})}
       onReopenMonth={() => reopenMutation.mutate()}
       onExportPdf={handleExportPdf}
       onRetry={() => reportQuery.refetch()}

@@ -132,9 +132,14 @@ export function exportarBalancePdf({ report, primera = 'ARS', generatedAt = new 
   // Balance of the month (opening balance + movements), secondary.
   text('Saldo del mes', margin, 10, { bold: true });
   y += 6;
-  for (const [label, value] of [['Saldo inicial del mes', resumen.saldo_inicial], ['Al terminar el mes', resumen.saldo_final]]) {
+  const saldos = [
+    ['Saldo inicial del mes', money(resumen.saldo_inicial)],
+    ...(resumen.cambios_neto ? [['Cambios de moneda', money(resumen.cambios_neto, { sign: true })]] : []),
+    ['Al terminar el mes', money(resumen.saldo_final)],
+  ];
+  for (const [label, value] of saldos) {
     text(label, margin, 9, { color: MUTED });
-    text(money(value), right, 9, { align: 'right' });
+    text(value, right, 9, { align: 'right' });
     y += 5;
   }
   y += 8;

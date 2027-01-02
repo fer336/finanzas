@@ -1,9 +1,9 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import PropTypes from 'prop-types';
 import {
   Plus, Search, Download, Upload, Edit, Trash2, Eye, EyeOff,
   ChevronLeft, ChevronRight, CalendarDays,
-  ChevronDown, Check, RefreshCw,
+  ChevronDown, Check, RefreshCw, ArrowLeftRight,
 } from 'lucide-react';
 import { Button } from '../../ui/button';
 import { Badge } from '../../ui/badge';
@@ -11,12 +11,18 @@ import KpiCard from '../common/KpiCard';
 import PillToggle from '../common/PillToggle';
 import { useAmountVisibility } from '../../../contexts/AmountVisibilityContext';
 import { useRefresh } from '../../../hooks/useRefresh';
-import { QUERY_KEYS, useBalanceNeto } from '../../../hooks/useFinancialData';
+import {
+  QUERY_KEYS, useBalanceNeto, useCambiosMoneda, useCreateCambioMoneda, useDeleteCambioMoneda,
+  useTransactionYears, useTransactionsOfYear,
+} from '../../../hooks/useFinancialData';
 import { useIsMobile } from '../../../hooks/use-mobile';
 import { normalizeDocumentPreviewUrl } from '../../../utils/documentPreviewUrl';
 import DocumentPreviewModal from '../pending-payments/DocumentPreviewModal';
 import TransactionDetailPanel from './TransactionDetailPanel';
 import PendingPaymentsTab from './PendingPaymentsTab';
+import CurrencyExchangeDialog from './CurrencyExchangeDialog';
+import CurrencyExchangeList from './CurrencyExchangeList';
+import { normalizeTransactions } from '../../../utils/normalizeTransactions';
 import { PENDING_PAYMENT_STATUS, derivePendingPaymentStatus } from '../../../utils/pendingPaymentStatus';
 import { formatCurrencyTotals, getUnpaidPayments, sumByCurrency } from '../../../utils/pendingPaymentSummary';
 
@@ -60,6 +66,13 @@ const loadSelectedMonths = () => {
   return [new Date().getMonth() + 1];
 };
 
+/** Months of a year that already started: all of them for a past year. */
+const elapsedMonths = (year) => {
+  const today = new Date();
+  const last = year < today.getFullYear() ? 12 : today.getMonth() + 1;
+  return Array.from({ length: last }, (_, i) => i + 1);
+};
+
 const loadViewMode = () => {
   try {
     return localStorage.getItem(TX_VIEW_MODE_KEY) || 'monthly';
@@ -92,6 +105,17 @@ const FilterSelect = ({ className = '', ...props }) => (
 );
 FilterSelect.propTypes = { className: PropTypes.string };
 
+const YearSelect = ({ years, value, onChange }) => (
+  <FilterSelect aria-label="Año" value={value} onChange={e => onChange(Number(e.target.value))} className="min-h-11 pr-9">
+    {years.map(y => <option key={y} value={y}>{y}</option>)}
+  </FilterSelect>
+);
+YearSelect.propTypes = {
+  years: PropTypes.arrayOf(PropTypes.number).isRequired,
+  value: PropTypes.number.isRequired,
+  onChange: PropTypes.func.isRequired,
+};
+
 const EmptyState = ({ children }) => (
   <p className="text-[13.5px] italic text-muted-foreground">{children}</p>
 );
@@ -99,7 +123,7 @@ EmptyState.propTypes = { children: PropTypes.node };
 
 // ─── Componente ───────────────────────────────────────────────────────────────
 const ModernTransactionsView = ({
-  transactions = [],
+  transactions: latestTransactions = [],
   onNewTransaction,
   onEditTransaction,
   onDeleteTransaction,
@@ -137,17 +161,42 @@ const ModernTransactionsView = ({
 
   // Multi-meses para modo acumulado
   const [selectedMonths, setSelectedMonths] = useState(loadSelectedMonths);
+  const [accumulatedYear, setAccumulatedYear] = useState(() => new Date().getFullYear());
   const [showMonthPicker, setShowMonthPicker] = useState(false);
+  const activeYear = viewMode === 'monthly' ? Number(selectedMonth.slice(0, 4)) : accumulatedYear;
+
+  // `latestTransactions` trae solo los últimos movimientos: el año elegido se pide completo
+  // y, mientras carga, se muestra lo que ya está en memoria.
+  const yearQuery = useTransactionsOfYear(activeYear);
+  const transactions = useMemo(
+    () => (yearQuery.data ? normalizeTransactions(yearQuery.data).filter(t => !t.es_credito) : latestTransactions),
+    [yearQuery.data, latestTransactions]
+  );
+  const { data: yearsWithMovements } = useTransactionYears();
+
+  const { data: cambiosDelAnio } = useCambiosMoneda(activeYear);
+  const createCambio = useCreateCambioMoneda();
+  const deleteCambio = useDeleteCambioMoneda();
+  const [showExchange, setShowExchange] = useState(false);
 
   // Al pasar a Acumulado, tildar automáticamente enero → mes actual (antes
   // arrancaba con un único mes tildado, dando la falsa impresión de que el
   // balance de meses previos "no sumaba"). El usuario puede destildar a mano.
   const handleViewModeChange = (mode) => {
     if (mode === 'accumulated' && viewMode !== 'accumulated') {
-      const nowMonth = new Date().getMonth() + 1;
-      setSelectedMonths(Array.from({ length: nowMonth }, (_, i) => i + 1));
+      setAccumulatedYear(activeYear);
+      setSelectedMonths(elapsedMonths(activeYear));
     }
     setViewMode(mode);
+  };
+  // El año elegido vale para las dos vistas, así no cambia al alternar entre ellas.
+  const changeYear = (year) => {
+    const today = new Date();
+    const thisMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    const sameMonth = `${year}-${selectedMonth.slice(5)}`;
+    setSelectedMonth(sameMonth > thisMonth ? thisMonth : sameMonth);
+    setAccumulatedYear(year);
+    setSelectedMonths(elapsedMonths(year));
   };
   const monthPickerRef = useRef(null);
   const itemsPerPage = 15;
@@ -167,15 +216,14 @@ const ModernTransactionsView = ({
 
   // Sincronizar scope del header con la selección de meses activa en esta vista
   useEffect(() => {
-    const currentYear = new Date().getFullYear();
     let scope;
     if (viewMode === 'monthly') {
       scope = { mode: 'monthly', month: selectedMonth };
     } else {
-      scope = { mode: 'accumulated', months: selectedMonths, year: currentYear };
+      scope = { mode: 'accumulated', months: selectedMonths, year: accumulatedYear };
     }
     window.dispatchEvent(new CustomEvent('headerScope:changed', { detail: scope }));
-  }, [viewMode, selectedMonth, selectedMonths]);
+  }, [viewMode, selectedMonth, selectedMonths, accumulatedYear]);
 
   // Cerrar picker al click afuera
   useEffect(() => {
@@ -191,7 +239,7 @@ const ModernTransactionsView = ({
 
   // Reset página en cualquier cambio de filtro
   useEffect(() => { setCurrentPage(1); },
-    [searchQuery, selectedType, selectedCategory, viewMode, selectedMonth, selectedMonths, range, sortOrder]);
+    [searchQuery, selectedType, selectedCategory, viewMode, selectedMonth, selectedMonths, accumulatedYear, range, sortOrder]);
 
   // ── Helpers ──────────────────────────────────────────────────────────────
   const getTransactionDate = (t) => {
@@ -226,11 +274,11 @@ const ModernTransactionsView = ({
         return d && d.getMonth() === mo - 1 && d.getFullYear() === yr;
       });
     }
-    // acumulado: meses seleccionados del año actual
+    // acumulado: meses seleccionados del año elegido
     return transactions.filter(t => {
       const d = getTransactionDate(t);
       if (!d) return false;
-      return d.getFullYear() === currentYear && selectedMonths.includes(d.getMonth() + 1);
+      return d.getFullYear() === accumulatedYear && selectedMonths.includes(d.getMonth() + 1);
     });
   })();
 
@@ -246,8 +294,12 @@ const ModernTransactionsView = ({
     return d;
   })();
 
+  // Día y semana se miden desde hoy: en un período que ya pasó no dejarían nada a la vista.
+  const periodHasToday = viewMode === 'monthly'
+    ? selectedMonth === `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+    : accumulatedYear === currentYear && selectedMonths.includes(now.getMonth() + 1);
   const rangeFiltered = dateFiltered.filter(t => {
-    if (range === 'month') return true;
+    if (range === 'month' || !periodHasToday) return true;
     const d = getTransactionDate(t);
     if (!d) return false;
     if (range === 'day') return d.getTime() === todayLocal.getTime();
@@ -303,7 +355,7 @@ const ModernTransactionsView = ({
   // Accumulated balance per currency at the end of the period, the same figure as Reportes.
   const saldoMes = viewMode === 'monthly'
     ? selectedMonth
-    : `${currentYear}-${String(Math.max(...selectedMonths)).padStart(2, '0')}`;
+    : `${accumulatedYear}-${String(Math.max(...selectedMonths)).padStart(2, '0')}`;
   const saldoArs = Number(useBalanceNeto(saldoMes, 'ARS').data?.balance_neto ?? 0);
   const saldoUsd = Number(useBalanceNeto(saldoMes, 'USD').data?.balance_neto ?? 0);
   const saldoLines = saldoUsd !== 0 || totalesOtrasMonedas.some(([m]) => m === 'USD')
@@ -365,7 +417,10 @@ const ModernTransactionsView = ({
     });
   };
   const selectAll     = () => setSelectedMonths(MESES.map(m => m.key));
-  const selectCurrent = () => setSelectedMonths([new Date().getMonth() + 1]);
+  const selectCurrent = () => {
+    setAccumulatedYear(currentYear);
+    setSelectedMonths([new Date().getMonth() + 1]);
+  };
 
   const monthsLabel = (() => {
     if (selectedMonths.length === 12) return 'Todo el año';
@@ -411,8 +466,22 @@ const ModernTransactionsView = ({
     return `${names[mo - 1]} de ${yr}`;
   })();
 
-  const periodoTitle = viewMode === 'monthly' ? currentMonthLabel : monthsLabel;
-  const periodoEyebrow = viewMode === 'monthly' ? `Período ${selectedMonth}` : `Acumulado ${currentYear}`;
+  const accumulatedTitle = accumulatedYear === currentYear ? monthsLabel : `${monthsLabel} de ${accumulatedYear}`;
+  const periodoTitle = viewMode === 'monthly' ? currentMonthLabel : accumulatedTitle;
+
+  const years = [...new Set([
+    currentYear,
+    activeYear,
+    ...(Array.isArray(yearsWithMovements) ? yearsWithMovements : []),
+    ...latestTransactions.map(t => getTransactionDate(t)?.getFullYear()).filter(Boolean),
+  ])].sort((a, b) => b - a);
+
+  const cambiosDelPeriodo = (Array.isArray(cambiosDelAnio) ? cambiosDelAnio : []).filter(c => (
+    viewMode === 'monthly'
+      ? c.fecha.startsWith(selectedMonth)
+      : selectedMonths.includes(Number(c.fecha.slice(5, 7)))
+  ));
+  const periodoEyebrow = viewMode === 'monthly' ? `Período ${selectedMonth}` : `Acumulado ${accumulatedYear}`;
 
   // ── Acciones de cabecera (Actualizar, Importar, Exportar, + Nueva) ──────
   const HeaderActions = ({ compact = false }) => (
@@ -428,6 +497,18 @@ const ModernTransactionsView = ({
       >
         <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
         {!compact && (isRefreshing ? 'Actualizando…' : 'Actualizar')}
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="min-h-11"
+        aria-label="Cambiar moneda"
+        title="Cambiar moneda"
+        onClick={() => { createCambio.reset(); setShowExchange(true); }}
+      >
+        <ArrowLeftRight className="h-3.5 w-3.5" />
+        {!compact && 'Cambiar moneda'}
       </Button>
       {onBulkUpload && (
         <Button type="button" variant="outline" size="sm" className="min-h-11" aria-label="Importar" onClick={onBulkUpload}>
@@ -590,12 +671,36 @@ const ModernTransactionsView = ({
         </div>
       )}
       <p role="status" className="mt-3 text-sm text-muted-foreground">{filtered.length} movimientos · {periodoTitle}</p>
+      {yearQuery.isLoading && <p className="mt-1 text-sm text-muted-foreground">Cargando los movimientos de {activeYear}…</p>}
+      {yearQuery.isError && (
+        <p role="alert" className="mt-1 text-sm text-destructive">No se pudieron cargar todos los movimientos de {activeYear}. Tocá Actualizar para reintentar.</p>
+      )}
     </div>
   );
 
   const filterBlock = showPending
     ? <div className="mb-4 rounded-lg border border-border bg-card p-4">{typeTabs}</div>
     : filterControls;
+
+  const exchangeList = (
+    <CurrencyExchangeList
+      cambios={cambiosDelPeriodo}
+      formatAmount={formatAmount}
+      onDelete={(id) => deleteCambio.mutate(id)}
+      deleting={deleteCambio.isPending}
+      error={deleteCambio.isError ? deleteCambio.error?.message || 'No se pudo eliminar el cambio.' : null}
+    />
+  );
+
+  const exchangeDialog = (
+    <CurrencyExchangeDialog
+      open={showExchange}
+      onClose={() => setShowExchange(false)}
+      onSave={(data) => createCambio.mutate(data, { onSuccess: () => setShowExchange(false) })}
+      saving={createCambio.isPending}
+      error={createCambio.isError ? createCambio.error?.message || 'No se pudo guardar el cambio.' : null}
+    />
+  );
 
   const detailPanel = detailTransaction && (
     <TransactionDetailPanel
@@ -634,24 +739,27 @@ const ModernTransactionsView = ({
           </div>
 
           {/* Toggle Mensual/Acumulado */}
-          <div className="mb-2.5">
+          <div className="mb-2.5 flex flex-wrap items-center gap-2">
             <PillToggle
               options={[{ value: 'monthly', label: 'Mensual' }, { value: 'accumulated', label: 'Acumulado' }]}
               value={viewMode}
               onChange={handleViewModeChange}
               activeClassName="bg-[#545464] dark:bg-[var(--border)] text-[#f2ecbc] dark:text-[var(--foreground)]"
             />
+            <YearSelect years={years} value={activeYear} onChange={changeYear} />
           </div>
 
           {/* Toggle Día/Semana/Mes */}
-          <div className="mb-3">
-            <PillToggle
-              options={RANGE_OPTIONS}
-              value={range}
-              onChange={setRange}
-              activeClassName="bg-[#4d699b] dark:bg-[var(--primary)] text-[#e5ddb0] dark:text-[var(--primary-foreground)]"
-            />
-          </div>
+          {periodHasToday && (
+            <div className="mb-3">
+              <PillToggle
+                options={RANGE_OPTIONS}
+                value={range}
+                onChange={setRange}
+                activeClassName="bg-[#4d699b] dark:bg-[var(--primary)] text-[#e5ddb0] dark:text-[var(--primary-foreground)]"
+              />
+            </div>
+          )}
 
           {/* Navegación mes (solo mensual) */}
           {viewMode === 'monthly' && (
@@ -698,7 +806,7 @@ const ModernTransactionsView = ({
                   <div className="grid grid-cols-4 gap-2">
                     {MESES.map(mes => {
                       const isSelected = selectedMonths.includes(mes.key);
-                      const isCurrent  = mes.key === new Date().getMonth() + 1;
+                      const isCurrent  = accumulatedYear === currentYear && mes.key === new Date().getMonth() + 1;
                       return (
                         <button
                           key={mes.key}
@@ -732,6 +840,8 @@ const ModernTransactionsView = ({
         {renderKpis('tx', 'mb-4 grid grid-cols-2 gap-2 px-4')}
 
         {porPagarCard && <div className="px-4">{porPagarCard}</div>}
+
+        <div className="px-4">{exchangeList}</div>
 
         {/* Lista de transacciones como cards */}
         <div className="px-4 flex flex-col gap-2">
@@ -839,6 +949,7 @@ const ModernTransactionsView = ({
         )}
         </div>
         {detailPanel}
+      {exchangeDialog}
         <DocumentPreviewModal
           isOpen={!!previewDocumentUrl}
           onClose={() => setPreviewDocumentUrl('')}
@@ -879,6 +990,7 @@ const ModernTransactionsView = ({
               onChange={handleViewModeChange}
               activeClassName="bg-[#545464] dark:bg-[var(--border)] text-[#f2ecbc] dark:text-[var(--foreground)]"
             />
+            <YearSelect years={years} value={activeYear} onChange={changeYear} />
 
             {viewMode === 'monthly' && (
               <div className="flex items-center gap-1 rounded-full border border-border bg-card px-1.5 py-1">
@@ -928,7 +1040,7 @@ const ModernTransactionsView = ({
                     <div className="grid grid-cols-4 gap-2">
                       {MESES.map(mes => {
                         const isSelected = selectedMonths.includes(mes.key);
-                        const isCurrent  = mes.key === new Date().getMonth() + 1;
+                        const isCurrent  = accumulatedYear === currentYear && mes.key === new Date().getMonth() + 1;
                         return (
                           <button
                             key={mes.key}
@@ -962,12 +1074,14 @@ const ModernTransactionsView = ({
           </div>
 
           {/* Toggle Día/Semana/Mes */}
-          <PillToggle
-            options={RANGE_OPTIONS}
-            value={range}
-            onChange={setRange}
-            activeClassName="bg-[#4d699b] dark:bg-[var(--primary)] text-[#e5ddb0] dark:text-[var(--primary-foreground)]"
-          />
+          {periodHasToday && (
+            <PillToggle
+              options={RANGE_OPTIONS}
+              value={range}
+              onChange={setRange}
+              activeClassName="bg-[#4d699b] dark:bg-[var(--primary)] text-[#e5ddb0] dark:text-[var(--primary-foreground)]"
+            />
+          )}
         </div>
 
         {filterBlock}
@@ -978,6 +1092,8 @@ const ModernTransactionsView = ({
         {renderKpis('transacciones', 'mb-5 grid grid-cols-2 gap-3.5 lg:grid-cols-4')}
 
         {porPagarCard}
+
+        {exchangeList}
 
         {/* ── Tabla ── */}
         <div className="rounded-md border border-border bg-card overflow-hidden">
@@ -1129,6 +1245,7 @@ const ModernTransactionsView = ({
       </div>
       </div>
       {detailPanel}
+      {exchangeDialog}
       <DocumentPreviewModal
         isOpen={!!previewDocumentUrl}
         onClose={() => setPreviewDocumentUrl('')}

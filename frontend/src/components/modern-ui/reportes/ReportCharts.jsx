@@ -21,6 +21,7 @@ const FILL = {
   total: 'var(--primary)',
   ingreso: 'var(--income)',
   gasto: 'url(#report-expense-hatch)',
+  cambio: 'var(--info)',
 };
 
 const tooltipStyle = {

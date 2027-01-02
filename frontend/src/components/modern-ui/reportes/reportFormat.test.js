@@ -69,6 +69,15 @@ describe('reportFormat', () => {
     expect(expenseSplit({ total_gastos: 0, gastos_por_categoria: [] })).toEqual([]);
   });
 
+  it('shows currency exchanges as their own step between expenses and the final balance', () => {
+    const steps = waterfallSteps({
+      saldo_inicial: 0, total_ingresos: 0, cambios_neto: 340000, saldo_final: 90000,
+      gastos_por_categoria: [{ id: 'a', nombre: 'Servicios', total: 250000 }],
+    });
+    expect(steps.map((s) => [s.kind, s.value])).toEqual([['gasto', -250000], ['cambio', 340000], ['total', 90000]]);
+    expect(steps[1]).toMatchObject({ start: -250000, end: 90000 });
+  });
+
   it('computes the month result, savings rate and signed changes', () => {
     expect(monthResult({ total_ingresos: 500, total_gastos: 300 })).toBe(200);
     expect(savingsRate({ total_ingresos: 500, total_gastos: 300 })).toBe(40);

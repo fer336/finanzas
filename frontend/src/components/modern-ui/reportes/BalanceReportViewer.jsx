@@ -139,6 +139,7 @@ function CurrencySection({ resumen, titled, formatAmount }) {
           caption={`Saldo del mes en ${moneda}`}
           rows={[
             { label: 'Saldo inicial del mes', value: money(resumen.saldo_inicial) },
+            ...(resumen.cambios_neto ? [{ label: 'Cambios de moneda', value: money(resumen.cambios_neto, { sign: true }) }] : []),
             { label: 'Al terminar el mes', value: money(resumen.saldo_final) },
           ]}
         />

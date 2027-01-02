@@ -80,7 +80,8 @@ export function signedPercent(value) {
 
 /**
  * Waterfall of the month: it starts at the opening balance loaded for this month
- * (or at zero), income goes up, each expense category comes down, and the last
+ * (or at zero), income goes up, each expense category comes down, currency
+ * exchanges move it either way, and the last
  * bar is the balance at month end. Nothing is carried over from earlier months.
  * Beyond `maxCategories` the smallest expense categories fold into "Otros gastos".
  */
@@ -103,6 +104,14 @@ export function waterfallSteps(resumen, { maxCategories = 5 } = {}) {
       start: running, end: running - cat.total, value: -cat.total,
     });
     running -= cat.total;
+  }
+  const cambios = Number(resumen.cambios_neto) || 0;
+  if (cambios) {
+    steps.push({
+      key: 'cambios-moneda', label: 'Cambios', kind: 'cambio',
+      start: running, end: running + cambios, value: cambios,
+    });
+    running += cambios;
   }
   const final = resumen.saldo_final ?? running;
   steps.push({ key: 'saldo-final', label: 'Al terminar el mes', kind: 'total', start: 0, end: final, value: final });

@@ -11,7 +11,7 @@ from sqlalchemy.schema import CreateTable
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.models.db_models import BalanceInicial, CierreMensual, Transaccion
+from app.models.db_models import BalanceInicial, CambioMoneda, CierreMensual, Transaccion
 from app.repositories import balance_inicial_repository as repo_module
 from app.repositories.balance_inicial_repository import BalanceInicialRepository
 
@@ -24,6 +24,7 @@ def session(monkeypatch):
         conn.execute(CreateTable(BalanceInicial.__table__))
         conn.execute(CreateTable(Transaccion.__table__))
         conn.execute(CreateTable(CierreMensual.__table__))
+        conn.execute(CreateTable(CambioMoneda.__table__))
     monkeypatch.setattr(
         repo_module.ObjetivoAhorroRepository,
         "get_total_apartado_disponible",

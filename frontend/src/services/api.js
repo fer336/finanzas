@@ -149,6 +149,11 @@ const transaccionesApi = {
     return await apiRequest(`/transacciones/${id}`);
   },
 
+  // Years that have movements, newest first
+  async getYears() {
+    return await apiRequest('/transacciones/anios');
+  },
+
   async create(data) {
     return await apiRequest('/transacciones', { method: 'POST', data });
   },
@@ -703,6 +708,21 @@ const reportesMensualesApi = {
 // ═══════════════════════════════════════════════════════════════
 // 🏦 PATRIMONIO (lo que tenés menos lo que debés, por moneda)
 // ═══════════════════════════════════════════════════════════════
+const cambiosMonedaApi = {
+  // Exchanges between two dates (YYYY-MM-DD, both inclusive), newest first
+  async getAll(desde, hasta) {
+    return await apiRequest('/cambios-moneda', { params: { desde, hasta } });
+  },
+
+  async create(data) {
+    return await apiRequest('/cambios-moneda', { method: 'POST', data });
+  },
+
+  async delete(id) {
+    return await apiRequest(`/cambios-moneda/${id}`, { method: 'DELETE' });
+  },
+};
+
 const patrimonioApi = {
   // Net worth per currency for a month (default: current month)
   async get(mes) {
@@ -743,7 +763,8 @@ const apiServices = {
   apiKeysApi,
   balanceInicialApi,
   reportesMensualesApi,
-  patrimonioApi
+  patrimonioApi,
+  cambiosMonedaApi
 };
 
 debugLog('✅ API Services initialized with FastAPI backend');

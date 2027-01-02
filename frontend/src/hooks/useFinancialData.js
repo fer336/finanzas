@@ -22,6 +22,7 @@ export const QUERY_KEYS = {
   dashboardStats: 'dashboardStats',
   dollarQuotes: 'dollarQuotes',
   balanceNeto: 'balanceNeto',
+  cambiosMoneda: 'cambiosMoneda',
 };
 
 // ====== TRANSACCIONES ======
@@ -36,6 +37,18 @@ export const useTransactions = (filters = {}) => {
     staleTime: 60 * 1000, // 1 minuto (cambian con frecuencia)
   });
 };
+
+/** Every movement of one year, however old: the shared list only holds the latest ones. */
+export const useTransactionsOfYear = (year) => useTransactions({
+  limit: 5000, fecha_desde: `${year}-01-01`, fecha_hasta: `${year}-12-31`,
+});
+
+/** Years that have movements, newest first. */
+export const useTransactionYears = () => useQuery({
+  queryKey: [QUERY_KEYS.transactions, 'years'],
+  queryFn: () => apiServices.transaccionesApi.getYears(),
+  staleTime: 60 * 1000,
+});
 
 export const useCreateTransaction = () => {
   const queryClient = useQueryClient();
@@ -499,3 +512,29 @@ export const useSetBalanceInicial = () => {
     },
   });
 };
+
+// ====== CAMBIOS DE MONEDA ======
+// An exchange changes two balances, so every view that shows a balance refreshes.
+const EXCHANGE_DEPENDENT_KEYS = [
+  QUERY_KEYS.cambiosMoneda, QUERY_KEYS.balanceNeto, 'reporteMensual', 'reporteEvolucion', 'patrimonio',
+];
+
+const useExchangeMutation = (mutationFn) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: () => Promise.all(
+      EXCHANGE_DEPENDENT_KEYS.map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+    ),
+  });
+};
+
+export const useCambiosMoneda = (year) => useQuery({
+  queryKey: [QUERY_KEYS.cambiosMoneda, year],
+  queryFn: () => apiServices.cambiosMonedaApi.getAll(`${year}-01-01`, `${year}-12-31`),
+  staleTime: 60 * 1000,
+});
+
+export const useCreateCambioMoneda = () => useExchangeMutation((data) => apiServices.cambiosMonedaApi.create(data));
+
+export const useDeleteCambioMoneda = () => useExchangeMutation((id) => apiServices.cambiosMonedaApi.delete(id));

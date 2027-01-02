@@ -122,6 +122,12 @@ export function CurrencyPanel({ resumen, mes, formatAmount, compact = false }) {
         <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[13.5px]">
           <dt className="text-muted-foreground">Saldo inicial del mes</dt>
           <dd className="m-0 text-right font-mono tabular-nums text-foreground">{money(resumen.saldo_inicial)}</dd>
+          {Boolean(resumen.cambios_neto) && (
+            <>
+              <dt className="text-muted-foreground">Cambios de moneda</dt>
+              <dd className="m-0 text-right font-mono tabular-nums text-foreground">{money(resumen.cambios_neto, { sign: true })}</dd>
+            </>
+          )}
           <dt className="font-medium text-foreground">Saldo al terminar el mes</dt>
           <dd className="m-0 text-right font-mono font-semibold tabular-nums text-foreground">{money(resumen.saldo_final)}</dd>
         </dl>

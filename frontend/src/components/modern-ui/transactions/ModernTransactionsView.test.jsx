@@ -11,6 +11,11 @@ vi.mock('../../../hooks/useRefresh', () => ({
 const saldos = { ARS: 448551, USD: 250 };
 vi.mock('../../../hooks/useFinancialData', () => ({
   QUERY_KEYS: { transactions: 'transactions', dashboardStats: 'dashboardStats' },
+  useTransactionsOfYear: vi.fn(() => ({ data: undefined })),
+  useTransactionYears: vi.fn(() => ({ data: undefined })),
+  useCambiosMoneda: vi.fn(() => ({ data: [] })),
+  useCreateCambioMoneda: vi.fn(() => ({ mutate: vi.fn(), reset: vi.fn() })),
+  useDeleteCambioMoneda: vi.fn(() => ({ mutate: vi.fn() })),
   useBalanceNeto: vi.fn((mes, moneda) => ({ data: { balance_neto: saldos[moneda] ?? 0 } })),
 }));
 

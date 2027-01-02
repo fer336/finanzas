@@ -58,7 +58,7 @@ curl "https://<tu-dominio>/api/v1/reportes/analisis?mes=2026-12&meses=3" -H "Aut
 
 | Recurso | Prefijo |
 |---|---|
-| Transacciones | `/transacciones` *(+ `/ingresos`, `/gastos`, `/estadisticas`, `/bulk-create`, `/bulk-delete`)* |
+| Transacciones | `/transacciones` *(+ `/ingresos`, `/gastos`, `/estadisticas`, `/anios`, `/bulk-create`, `/bulk-delete`)* |
 | Categorías | `/categories` |
 | Métodos de pago | `/payment-methods` |
 | Pagos pendientes (vencimientos) | `/pagos-pendientes` |
@@ -69,6 +69,7 @@ curl "https://<tu-dominio>/api/v1/reportes/analisis?mes=2026-12&meses=3" -H "Aut
 | Balance neto | `/balance-inicial` *(`GET /neto` para el cálculo)* |
 | Reporte mensual | `/reportes/analisis?mes=YYYY-MM&meses=3`, `/reportes/mensual?mes=YYYY-MM`, `/reportes/evolucion?hasta=YYYY-MM&meses=12&moneda=ARS`, `POST /reportes/mensual/{mes}/cerrar`, `POST /reportes/mensual/{mes}/reabrir` |
 | Patrimonio | `/patrimonio?mes=YYYY-MM` (lo que tenés menos lo que debés, por moneda: dinero del mes, objetivos, préstamos y vencimientos impagos se calculan; el resto se carga a mano), `/patrimonio/items`, `POST /patrimonio/items`, `PATCH /patrimonio/items/{id}`, `DELETE /patrimonio/items/{id}` |
+| Cambios de moneda | `/cambios-moneda?desde=YYYY-MM-DD&hasta=YYYY-MM-DD`, `POST /cambios-moneda` (`fecha`, `moneda_origen`, `monto_origen`, `moneda_destino`, `monto_destino`, `notas`), `DELETE /cambios-moneda/{id}`. Mueve el saldo de las dos monedas sin contar como ingreso ni gasto |
 | Registrar/deshacer pago | `/pagos/registrar`, `/pagos/deshacer/{id}` |
 | Subir archivo (MinIO) | `/files/upload` |
 

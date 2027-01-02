@@ -32,6 +32,7 @@ import ModernLayout from './layout/ModernLayout';
 import LoadingSpinner from './common/LoadingSpinner';
 import ConfirmModal from './common/ConfirmModal';
 import StitchPendingPaymentModal from './pending-payments/StitchPendingPaymentModal';
+import { normalizeTransactions } from '../../utils/normalizeTransactions';
 
 // ====== LAZY LOADED VIEWS (Code Splitting) ======
 const ModernDashboard = lazy(() => import('./dashboard/ModernDashboard'));
@@ -279,60 +280,8 @@ const ModernMissionControl = ({ onNavigate, initialView = 'dashboard' }) => {
   }, [currentView, onNavigate, showBulkUpload]);
 
   // ====== HELPERS ======
-  const getCategoryIcon = (categoriaNombre) => {
-    if (!categoriaNombre) return '💰';
-    
-    const icons = {
-      'alimentos': '🛒',
-      'transporte': '🚗',
-      'entretenimiento': '🎬',
-      'servicios': '💡',
-      'salud': '💊',
-      'restaurantes': '☕',
-      'combustible': '⛽',
-      'compras': '📦',
-      'educacion': '📚',
-      'hogar': '🏠',
-      'viajes': '✈️',
-      'tecnologia': '💻',
-      'ropa': '👕',
-      'deporte': '⚽',
-      'mascotas': '🐾',
-      'salario': '💰',
-      'freelance': '💼',
-      'inversiones': '📈'
-    };
-    
-    return icons[categoriaNombre.toLowerCase()] || '💰';
-  };
-
-  const getCategoryColor = (tipo) => {
-    return tipo === 'ingreso' ? 'bg-green-500 dark:bg-[var(--primary)]' : 'bg-red-500 dark:bg-[var(--destructive)]';
-  };
-
   // Derivados directamente de React Query — se actualizan en el mismo render, sin useEffect middleman
-  const normalizedTransactions = useMemo(() => {
-    const mapped = (Array.isArray(transactionsData) ? transactionsData : []).map((transaction) => {
-      const categoriaObj = transaction.Categorias || transaction.categorias1 || transaction.categoria || null;
-      const categoriaNombre = categoriaObj?.nombre || categoriaObj?.Nombre || transaction.categoria_nombre || 'Sin categoría';
-      const metodoPagoObj = transaction.MetodosPago || transaction.metodos_pago1 || transaction.metodo_pago || null;
-      const metodoPagoNombre = metodoPagoObj?.nombre || metodoPagoObj?.Nombre || 'Sin método';
-      return {
-        ...transaction,
-        fecha: transaction.fecha_transaccion || transaction.fecha,
-        categoria: categoriaNombre,
-        metodoPago: metodoPagoNombre,
-        icono: getCategoryIcon(categoriaNombre),
-        color: getCategoryColor(transaction.tipo)
-      };
-    });
-
-    return mapped.sort((a, b) => {
-      const dateA = new Date(a.fecha_transaccion || a.fecha || a.created_at || 0).getTime();
-      const dateB = new Date(b.fecha_transaccion || b.fecha || b.created_at || 0).getTime();
-      return dateB - dateA;
-    });
-  }, [transactionsData]);
+  const normalizedTransactions = useMemo(() => normalizeTransactions(transactionsData), [transactionsData]);
 
   const transactions = useMemo(
     () => normalizedTransactions.filter(t => !t.es_credito),

@@ -121,6 +121,13 @@ def get_estadisticas(
         raise HTTPException(status_code=500, detail=f"Error calculando estadísticas: {str(e)}")
 
 
+@router.get("/anios")
+@router.get("/anios/", include_in_schema=False)
+def get_anios_con_movimientos(current_user: CurrentUser, db: Session = Depends(get_db)):
+    """Años en los que el usuario tiene movimientos, del más reciente al más viejo."""
+    return TransaccionRepository(db).get_anios(current_user.id)
+
+
 @router.get("/csv-template")
 def download_csv_template():
     """Descarga plantilla CSV para importación masiva"""

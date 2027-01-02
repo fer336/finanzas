@@ -10,7 +10,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from app.models.db_models import BalanceInicial
-from app.repositories.movimientos_mensuales import month_range, opening_balance, sum_income_expenses
+from app.repositories.movimientos_mensuales import month_range, net_exchanges, opening_balance, sum_income_expenses
 from app.repositories.objetivo_ahorro_repository import ObjetivoAhorroRepository
 from app.schemas.balance_inicial import BalanceInicialCreate, BalanceInicialUpdate
 
@@ -303,7 +303,8 @@ class BalanceInicialRepository:
         """
         Monthly balance of one month: that month's opening balance (the one
         configured for that exact month, the leftover carried by the close of
-        the previous month, or 0) plus its income minus its expenses.
+        the previous month, or 0) plus its income minus its expenses, plus what
+        its currency exchanges brought in minus what they took out.
 
         También expone "apartado_objetivos" (aportes positivos a objetivos
         abiertos que no vienen de una transacción) y "balance_disponible"
@@ -318,7 +319,8 @@ class BalanceInicialRepository:
 
         # Only movements of the requested currency, in their original amount.
         ingresos, gastos = sum_income_expenses(self.db, usuario_id, moneda, fecha_desde, fecha_hasta)
-        balance_neto = saldo_inicial + ingresos - gastos
+        cambios = net_exchanges(self.db, usuario_id, moneda, fecha_desde, fecha_hasta)
+        balance_neto = saldo_inicial + ingresos - gastos + cambios
 
         apartado_objetivos = ObjetivoAhorroRepository(self.db).get_total_apartado_disponible(
             usuario_id=usuario_id, moneda=moneda
@@ -332,6 +334,7 @@ class BalanceInicialRepository:
             "saldo_inicial": float(saldo_inicial),
             "ingresos": float(ingresos),
             "gastos": float(gastos),
+            "cambios_neto": float(cambios),
             "balance_neto": float(balance_neto),
             "apartado_objetivos": float(apartado_objetivos),
             "balance_disponible": float(balance_disponible),

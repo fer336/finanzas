@@ -82,6 +82,7 @@ def _to_date(db: Session, value: DateLike) -> Optional[date]:
 _MONEY_KEYS = {
     "saldo_inicial", "total_ingresos", "total_gastos", "saldo_final",
     "aportes_objetivos", "total_vencimientos_pendientes", "total", "monto", "tasa",
+    "cambios_neto", "monto_origen", "monto_destino",
 }
 
 
@@ -264,6 +265,8 @@ class CierreMensualRepository:
         resumen = _decode(row.detalle or {})
         saldo_inicial = opening_balance(self.db, row.usuario_id, row.mes, row.moneda)
         ingresos, gastos = Decimal(row.total_ingresos), Decimal(row.total_gastos)
+        # Months closed before exchanges existed have none in their snapshot.
+        cambios = resumen.get("cambios_neto", Decimal("0"))
         resumen.update(
             {
                 "mes": row.mes,
@@ -271,7 +274,9 @@ class CierreMensualRepository:
                 "saldo_inicial": saldo_inicial,
                 "total_ingresos": ingresos,
                 "total_gastos": gastos,
-                "saldo_final": saldo_inicial + ingresos - gastos,
+                "cambios_neto": cambios,
+                "cambios_moneda": resumen.get("cambios_moneda", []),
+                "saldo_final": saldo_inicial + ingresos - gastos + cambios,
                 "cerrado_en": row.cerrado_en.isoformat() if row.cerrado_en else None,
             }
         )

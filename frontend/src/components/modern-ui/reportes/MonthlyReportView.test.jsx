@@ -136,10 +136,44 @@ describe('MonthlyReportView', () => {
     const h = setup();
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar mes' }));
     const panel = screen.getByRole('region', { name: 'Confirmar cierre de Noviembre 2026' });
-    expect(within(panel).getByText(/ARS 1\.200,00/)).toBeInTheDocument();
-    expect(within(panel).getAllByText(/Diciembre 2026/)).toHaveLength(2); // one line per currency
+    expect(within(panel).getByText('ARS 1.200,00')).toBeInTheDocument();
+    expect(within(panel).getByRole('radio', { name: /Empezar de 0/ })).toBeChecked();
     fireEvent.click(within(panel).getByRole('button', { name: 'Confirmar cierre' }));
     expect(h.onCloseMonth).toHaveBeenCalledTimes(1);
+    expect(h.onCloseMonth).toHaveBeenCalledWith(false);
+  });
+
+  it('lets the user carry what was left over into the next month', () => {
+    const h = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar mes' }));
+    const carry = screen.getByRole('radio', { name: /Acumular lo que sobró.*Diciembre 2026 arranca con ARS 1\.200,00 y USD 10,00/ });
+    fireEvent.click(carry);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
+    expect(h.onCloseMonth).toHaveBeenCalledWith(true);
+  });
+
+  it('does not offer carrying a month that ended without money left', () => {
+    setup({ report: report({ monedas: [resumen({ saldo_final: -50 })] }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar mes' }));
+    expect(screen.getByRole('radio', { name: /Acumular lo que sobró.*No quedó saldo a favor/ })).toBeDisabled();
+  });
+
+  it('tells what happened with the leftover of a closed month', () => {
+    const cerrado = { estado: 'cerrado', cerrado_en: '2026-12-02T10:00:00', puede_cerrar: false, puede_reabrir: true };
+    setup({ report: report({ ...cerrado, saldo_acumulado: true }) });
+    expect(screen.getByText(/Lo que sobró pasó a Diciembre 2026\./)).toBeInTheDocument();
+    cleanup();
+    setup({ report: report({ ...cerrado, saldo_acumulado: false }) });
+    expect(screen.getByText(/Lo que sobró no se acumuló en Diciembre 2026\./)).toBeInTheDocument();
+  });
+
+  it('explains why an older closed month cannot be reopened', () => {
+    setup({ report: report({
+      estado: 'cerrado', cerrado_en: '2026-12-02T10:00:00', puede_cerrar: false, puede_reabrir: false,
+      motivo_no_reabrible: 'Solo podés reabrir el último mes cerrado (2026-12).',
+    }) });
+    expect(screen.getByRole('button', { name: 'Reabrir mes' })).toBeDisabled();
+    expect(screen.getByText('Solo podés reabrir el último mes cerrado (2026-12).')).toBeInTheDocument();
   });
 
   it('explains why a month cannot be closed', () => {

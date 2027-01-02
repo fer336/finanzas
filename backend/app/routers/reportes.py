@@ -6,14 +6,15 @@ GET  /mensual?mes=YYYY-MM            report of every currency of the month: mont
 GET  /evolucion?hasta=YYYY-MM&meses= income, expenses, month result and closing balance per month
 GET  /analisis?mes=YYYY-MM&meses=    read-only, self-describing payload for external agents
                                      (authenticate with an API key: "Authorization: Bearer fk_live_...")
-POST /mensual/{mes}/cerrar           close a finished month (frozen snapshot)
+POST /mensual/{mes}/cerrar           close a finished month (frozen snapshot); optional body
+                                     {"acumular_saldo": true} carries the leftover into the next month
 POST /mensual/{mes}/reabrir          reopen the latest closed month
 """
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Body, Depends, Path, Query
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import CurrentUser
@@ -101,6 +102,7 @@ def _reporte_mensual(db: Session, usuario_id: UUID, mes: str) -> dict:
 
     cerrado_en = items[0].get("cerrado_en") if cerrado else None
     motivo_no_cerrable = cierres.motivo_no_cerrable(usuario_id, mes, _hoy())
+    motivo_no_reabrible = cierres.motivo_no_reabrible(usuario_id, mes)
     return _json(
         {
             "mes": mes,
@@ -108,7 +110,9 @@ def _reporte_mensual(db: Session, usuario_id: UUID, mes: str) -> dict:
             "cerrado_en": cerrado_en,
             "puede_cerrar": motivo_no_cerrable is None,
             "motivo_no_cerrable": motivo_no_cerrable,
-            "puede_reabrir": cierres.motivo_no_reabrible(usuario_id, mes) is None,
+            "puede_reabrir": motivo_no_reabrible is None,
+            "motivo_no_reabrible": motivo_no_reabrible,
+            "saldo_acumulado": cierres.saldo_acumulado(usuario_id, mes),
             "monedas": items,
         }
     )
@@ -149,7 +153,6 @@ def get_evolucion(
         else:
             desde, fin = month_range(mes)
             ingresos, gastos = sum_income_expenses(db, current_user.id, moneda, desde, fin)
-            # Monthly balance: this month's own opening balance, nothing carried over.
             saldo_final = reporte.calcular_saldo_inicial(current_user.id, mes, moneda) + ingresos - gastos
         puntos.append(
             {
@@ -172,10 +175,13 @@ ANALISIS_FORMATO = "finanzas.reporte-analisis/v1"
 ANALISIS_GUIA = {
     "descripcion": (
         "Balance mensual de finanzas personales, por moneda. Cada moneda se informa por separado: "
-        "no se suman pesos con dólares. Los saldos son mensuales y no arrastran dinero de un mes al otro."
+        "no se suman pesos con dólares. Los saldos son mensuales: lo que sobra pasa al mes siguiente solo si se eligió al cerrar el mes."
     ),
     "campos": {
-        "saldo_inicial": "Saldo cargado a mano al empezar el mes en esa moneda (0 si no se cargó).",
+        "saldo_inicial": (
+            "Saldo cargado a mano para el mes en esa moneda; si no hay, el sobrante que pasó el cierre "
+            "del mes anterior, o 0."
+        ),
         "total_ingresos": "Suma de ingresos del mes en esa moneda.",
         "total_gastos": "Suma de gastos del mes en esa moneda, en positivo.",
         "saldo_final": "saldo_inicial + total_ingresos - total_gastos.",
@@ -192,12 +198,16 @@ ANALISIS_GUIA = {
         "vencimientos": "Pagos con vencimiento en el mes y su estado (pendiente o pagado).",
         "aportes_objetivos": "Dinero aportado a objetivos de ahorro; ya está incluido en total_gastos.",
         "estado": "abierto: cálculo en vivo. cerrado: foto congelada al cerrar el mes.",
+        "saldo_acumulado": (
+            "true: el sobrante de este mes cerrado abre el mes siguiente. false: el siguiente arranca en 0. "
+            "null: el mes está abierto."
+        ),
         "resumen_por_moneda": "Totales de todo el período por moneda, con los gastos por categoría acumulados.",
     },
 }
 
 # Fields that only drive the app's buttons; an agent has no use for them.
-_CAMPOS_SOLO_UI = ("puede_cerrar", "motivo_no_cerrable", "puede_reabrir")
+_CAMPOS_SOLO_UI = ("puede_cerrar", "motivo_no_cerrable", "puede_reabrir", "motivo_no_reabrible")
 
 
 def _resumen_periodo(meses: list) -> list:
@@ -271,9 +281,10 @@ def get_analisis(
 def cerrar_mes(
     current_user: CurrentUser,
     mes: str = Path(..., pattern=MES_PATTERN),
+    acumular_saldo: bool = Body(False, embed=True, description="Carry the leftover into the next month"),
     db: Session = Depends(get_db),
 ):
-    CierreMensualRepository(db).cerrar(current_user.id, mes, hoy=_hoy())
+    CierreMensualRepository(db).cerrar(current_user.id, mes, hoy=_hoy(), acumular_saldo=acumular_saldo)
     return _reporte_mensual(db, current_user.id, mes)
 
 

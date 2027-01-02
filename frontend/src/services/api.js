@@ -687,8 +687,12 @@ const reportesMensualesApi = {
     return await apiRequest('/reportes/evolucion', { params: { hasta, moneda, meses } });
   },
 
-  async cerrar(mes) {
-    return await apiRequest(`/reportes/mensual/${mes}/cerrar`, { method: 'POST' });
+  // acumularSaldo: lo que sobró abre el mes siguiente; si no, el siguiente arranca en 0
+  async cerrar(mes, acumularSaldo = false) {
+    return await apiRequest(`/reportes/mensual/${mes}/cerrar`, {
+      method: 'POST',
+      data: { acumular_saldo: acumularSaldo },
+    });
   },
 
   async reabrir(mes) {

@@ -2,7 +2,8 @@
 Monthly balance report (accountant-style, single entry, per currency).
 
     opening balance + income - expenses = closing balance
-    closing balance of month N = opening balance of month N+1
+    closing balance of month N = opening balance of month N+1, only when month N was
+    closed carrying its leftover over; otherwise month N+1 starts at 0
 """
 from decimal import Decimal
 from typing import List, Optional
@@ -21,6 +22,7 @@ from app.models.db_models import (
 from app.repositories.movimientos_mensuales import (
     DEFAULT_CURRENCY,
     amount_in_currency,
+    carried_balances,
     currency_filter,
     month_range,
     opening_balance,
@@ -56,7 +58,7 @@ class ReporteMensualRepository:
     # Opening balance
     # ------------------------------------------------------------------
     def calcular_saldo_inicial(self, usuario_id: UUID, mes: str, moneda: str) -> Decimal:
-        """Opening balance of a month: the one configured for it, or 0 (no carry-over)."""
+        """Opening balance of a month: the configured one, the carried leftover, or 0."""
         return opening_balance(self.db, usuario_id, mes, moneda)
 
     # ------------------------------------------------------------------
@@ -108,7 +110,8 @@ class ReporteMensualRepository:
     def monedas_del_mes(self, usuario_id: UUID, mes: str) -> List[str]:
         """Currencies with something in this month: a movement or an opening balance.
 
-        Balances are monthly, so a currency only used in earlier months has nothing to report.
+        A currency only used in earlier months has nothing to report unless its leftover
+        was carried into this one.
         """
         desde, hasta = month_range(mes)
         de_movimientos = (
@@ -127,7 +130,8 @@ class ReporteMensualRepository:
             .distinct()
             .all()
         )
-        return sorted({row[0] for rows in (de_movimientos, de_balances) for row in rows})
+        arrastradas = carried_balances(self.db, usuario_id, mes)
+        return sorted({row[0] for rows in (de_movimientos, de_balances) for row in rows} | set(arrastradas))
 
     # ------------------------------------------------------------------
     # Helpers

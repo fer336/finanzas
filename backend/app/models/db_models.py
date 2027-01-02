@@ -17,6 +17,7 @@ from sqlalchemy import (
     Index,
     UniqueConstraint,
     text,
+    false,
 )
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
@@ -532,8 +533,8 @@ class CierreMensual(Base):
     """
     Frozen snapshot of a closed month for one currency.
 
-    The closing balance of a closed month is the opening balance of the next one,
-    and movements dated inside a closed month cannot be created, edited or deleted.
+    Movements dated inside a closed month cannot be created, edited or deleted.
+    With acumular_saldo, what was left over opens the next month; otherwise it starts at 0.
     """
 
     __tablename__ = "cierres_mensuales"
@@ -552,6 +553,7 @@ class CierreMensual(Base):
     total_gastos = Column(Numeric(15, 2), nullable=False)
     saldo_final = Column(Numeric(15, 2), nullable=False)
     detalle = Column(JSONB, nullable=False, default=dict)
+    acumular_saldo = Column(Boolean, nullable=False, default=False, server_default=false())
     cerrado_en = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
     __table_args__ = (

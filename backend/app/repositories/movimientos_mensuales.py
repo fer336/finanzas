@@ -8,13 +8,13 @@ with expenses counted as positive magnitudes.
 import calendar
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 from uuid import UUID
 
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
-from app.models.db_models import BalanceInicial, Transaccion
+from app.models.db_models import BalanceInicial, CierreMensual, Transaccion
 
 DEFAULT_CURRENCY = "ARS"
 
@@ -68,10 +68,31 @@ def sum_income_expenses(
     return Decimal(ingresos), Decimal(gastos)
 
 
-def opening_balance(db: Session, usuario_id: UUID, mes: str, moneda: str) -> Decimal:
-    """Opening balance of one month: the balance configured for that exact month, or 0.
+def carried_balances(db: Session, usuario_id: UUID, mes: str) -> Dict[str, Decimal]:
+    """Leftover per currency that the close of the previous month passes into this one.
 
-    Balances are monthly: nothing left over from a previous month is carried into the next.
+    Empty unless the previous month is closed with acumular_saldo. Only money left over
+    is carried: a currency that closed at zero or below starts from 0. Nothing is copied,
+    so reopening the previous month undoes the carry-over.
+    """
+    rows = (
+        db.query(CierreMensual.moneda, CierreMensual.saldo_final)
+        .filter(
+            CierreMensual.usuario_id == usuario_id,
+            CierreMensual.mes == previous_month(mes),
+            CierreMensual.acumular_saldo.is_(True),
+            CierreMensual.saldo_final > 0,
+        )
+        .all()
+    )
+    return {moneda.upper(): Decimal(saldo) for moneda, saldo in rows}
+
+
+def opening_balance(db: Session, usuario_id: UUID, mes: str, moneda: str) -> Decimal:
+    """Opening balance of one month.
+
+    The balance configured by hand for that exact month wins; otherwise it is the leftover
+    carried by the close of the previous month, or 0.
     """
     balance = (
         db.query(BalanceInicial.monto)
@@ -82,4 +103,6 @@ def opening_balance(db: Session, usuario_id: UUID, mes: str, moneda: str) -> Dec
         )
         .scalar()
     )
-    return Decimal(balance) if balance is not None else Decimal("0")
+    if balance is not None:
+        return Decimal(balance)
+    return carried_balances(db, usuario_id, mes).get(moneda.upper(), Decimal("0"))

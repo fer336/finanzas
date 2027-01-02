@@ -55,10 +55,11 @@ describe('ModernReportesView', () => {
     setup();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Cerrar mes' }));
+    fireEvent.click(screen.getByRole('radio', { name: /Acumular lo que sobró/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
 
     expect(await screen.findByText('Mes cerrado')).toBeInTheDocument();
-    expect(api.cerrar).toHaveBeenCalledWith(previousMonth);
+    expect(api.cerrar).toHaveBeenCalledWith(previousMonth, true);
   });
 
   it('shows the server reason when closing is refused', async () => {

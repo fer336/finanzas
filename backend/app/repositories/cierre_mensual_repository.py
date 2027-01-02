@@ -5,7 +5,8 @@ Closing a month stores a frozen snapshot per currency. While a month is closed:
 - its report is served from the snapshot and no longer changes;
 - movements dated inside it cannot be created, edited or deleted;
 - its opening balance cannot be edited by hand.
-Balances are monthly: the closing balance is not carried into the next month.
+Whoever closes the month chooses whether its leftover opens the next month (acumular_saldo)
+or the next month starts at 0. Reopening the month undoes that choice.
 """
 import re
 from datetime import date, datetime
@@ -141,6 +142,15 @@ class CierreMensualRepository:
         )
         return self._snapshot_to_resumen(row) if row else None
 
+    def saldo_acumulado(self, usuario_id: UUID, mes: str) -> Optional[bool]:
+        """Whether a closed month carried its leftover over; None when it is open."""
+        row = (
+            self.db.query(CierreMensual.acumular_saldo)
+            .filter(CierreMensual.usuario_id == usuario_id, CierreMensual.mes == mes)
+            .first()
+        )
+        return row[0] if row else None
+
     def monedas_cerradas(self, usuario_id: UUID, mes: str) -> List[str]:
         rows = (
             self.db.query(CierreMensual.moneda)
@@ -204,7 +214,9 @@ class CierreMensualRepository:
             return f"Solo podés reabrir el último mes cerrado ({cerrados[-1]})."
         return None
 
-    def cerrar(self, usuario_id: UUID, mes: str, hoy: Optional[date] = None) -> List[dict]:
+    def cerrar(
+        self, usuario_id: UUID, mes: str, hoy: Optional[date] = None, acumular_saldo: bool = False
+    ) -> List[dict]:
         motivo = self.motivo_no_cerrable(usuario_id, mes, hoy)
         if motivo:
             raise CierreMensualError(motivo)
@@ -224,6 +236,7 @@ class CierreMensualRepository:
                     total_gastos=resumen["total_gastos"],
                     saldo_final=resumen["saldo_final"],
                     detalle=_encode(resumen),
+                    acumular_saldo=acumular_saldo,
                     cerrado_en=datetime.utcnow(),
                 )
             )

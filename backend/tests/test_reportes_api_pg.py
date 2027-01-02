@@ -188,7 +188,7 @@ def test_analysis_endpoint_returns_self_describing_months_for_an_agent(client, d
     assert "saldo_inicial" in body["guia"]["campos"]
     assert [m["mes"] for m in body["meses"]] == ["2026-10", "2026-11"]
     nov = body["meses"][1]
-    assert set(nov) == {"mes", "estado", "cerrado_en", "monedas"}
+    assert set(nov) == {"mes", "estado", "cerrado_en", "saldo_acumulado", "monedas"}
     ars_nov = next(m for m in nov["monedas"] if m["moneda"] == "ARS")
     assert ars_nov["gastos_por_categoria"][0]["movimientos"][0]["monto"] == 500.0
 
@@ -232,3 +232,37 @@ def test_analysis_endpoint_accepts_an_api_key_and_rejects_anonymous_calls(db):
 
     assert ok.status_code == 200, ok.text
     assert anonymous.status_code == 401
+
+
+@pytest.mark.parametrize("body, acumulado, saldo_siguiente", [
+    ({"acumular_saldo": True}, True, 100.0),
+    ({"acumular_saldo": False}, False, 0.0),
+    (None, False, 0.0),
+])
+def test_close_chooses_whether_the_leftover_is_carried(client, db, usuario, body, acumulado, saldo_siguiente):
+    tx(db, usuario, "ingreso", 100, date(2026, 11, 3))
+
+    closed = client.post("/api/v1/reportes/mensual/2026-11/cerrar", json=body)
+
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["saldo_acumulado"] is acumulado
+    dec = client.get("/api/v1/reportes/mensual", params={"mes": "2026-12"}).json()
+    assert dec["monedas"][0]["saldo_inicial"] == saldo_siguiente
+    assert dec["saldo_acumulado"] is None
+
+    reopened = client.post("/api/v1/reportes/mensual/2026-11/reabrir").json()
+    assert reopened["saldo_acumulado"] is None
+    dec = client.get("/api/v1/reportes/mensual", params={"mes": "2026-12"}).json()
+    assert dec["monedas"][0]["saldo_inicial"] == 0.0
+
+
+def test_closed_month_explains_why_it_cannot_be_reopened(client):
+    client.post("/api/v1/reportes/mensual/2026-10/cerrar")
+    client.post("/api/v1/reportes/mensual/2026-11/cerrar")
+
+    oct_ = client.get("/api/v1/reportes/mensual", params={"mes": "2026-10"}).json()
+    nov = client.get("/api/v1/reportes/mensual", params={"mes": "2026-11"}).json()
+
+    assert (oct_["puede_reabrir"], oct_["motivo_no_reabrible"]) == (
+        False, "Solo podés reabrir el último mes cerrado (2026-11).")
+    assert (nov["puede_reabrir"], nov["motivo_no_reabrible"]) == (True, None)

@@ -1,7 +1,7 @@
 """
 Monthly balance report (accountant-style, single entry, per currency).
 
-    opening balance + income - expenses = closing balance
+    opening balance + income - expenses + net currency exchanges = closing balance
     closing balance of month N = opening balance of month N+1, only when month N was
     closed carrying its leftover over; otherwise month N+1 starts at 0
 """
@@ -9,11 +9,12 @@ from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.models.db_models import (
     BalanceInicial,
+    CambioMoneda,
     Categoria,
     MetodoPago,
     PagoPendiente,
@@ -25,6 +26,7 @@ from app.repositories.movimientos_mensuales import (
     carried_balances,
     currency_filter,
     month_range,
+    net_exchanges,
     opening_balance,
     sum_income_expenses,
 )
@@ -70,6 +72,8 @@ class ReporteMensualRepository:
         saldo_inicial = self.calcular_saldo_inicial(usuario_id, mes, moneda)
         ingresos, gastos = sum_income_expenses(self.db, usuario_id, moneda, desde, hasta)
 
+        cambios = net_exchanges(self.db, usuario_id, moneda, desde, hasta)
+
         cantidad = (
             self._month_movements(usuario_id, moneda, desde, hasta)
             .with_entities(func.count(Transaccion.id))
@@ -89,7 +93,9 @@ class ReporteMensualRepository:
             "saldo_inicial": saldo_inicial,
             "total_ingresos": ingresos,
             "total_gastos": gastos,
-            "saldo_final": saldo_inicial + ingresos - gastos,
+            "cambios_neto": cambios,
+            "cambios_moneda": self._cambios(usuario_id, moneda, desde, hasta),
+            "saldo_final": saldo_inicial + ingresos - gastos + cambios,
             "cantidad_movimientos": int(cantidad or 0),
             "ingresos_por_categoria": self._con_movimientos(
                 self._por_categoria(usuario_id, moneda, desde, hasta, "ingreso", ingresos),
@@ -108,7 +114,7 @@ class ReporteMensualRepository:
         }
 
     def monedas_del_mes(self, usuario_id: UUID, mes: str) -> List[str]:
-        """Currencies with something in this month: a movement or an opening balance.
+        """Currencies with something in this month: a movement, an exchange or an opening balance.
 
         A currency only used in earlier months has nothing to report unless its leftover
         was carried into this one.
@@ -130,12 +136,48 @@ class ReporteMensualRepository:
             .distinct()
             .all()
         )
+        de_cambios = (
+            self.db.query(CambioMoneda.moneda_origen, CambioMoneda.moneda_destino)
+            .filter(
+                CambioMoneda.usuario_id == usuario_id,
+                CambioMoneda.fecha >= desde,
+                CambioMoneda.fecha <= hasta,
+            )
+            .all()
+        )
         arrastradas = carried_balances(self.db, usuario_id, mes)
-        return sorted({row[0] for rows in (de_movimientos, de_balances) for row in rows} | set(arrastradas))
+        monedas = {row[0] for rows in (de_movimientos, de_balances) for row in rows}
+        return sorted(monedas | {m for row in de_cambios for m in row} | set(arrastradas))
 
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+    def _cambios(self, usuario_id: UUID, moneda: str, desde, hasta) -> List[dict]:
+        """Exchanges of the month that gave or received this currency, oldest first."""
+        rows = (
+            self.db.query(CambioMoneda)
+            .filter(
+                CambioMoneda.usuario_id == usuario_id,
+                or_(CambioMoneda.moneda_origen == moneda, CambioMoneda.moneda_destino == moneda),
+                CambioMoneda.fecha >= desde,
+                CambioMoneda.fecha <= hasta,
+            )
+            .order_by(CambioMoneda.fecha, CambioMoneda.creado_en)
+            .all()
+        )
+        return [
+            {
+                "id": str(c.id),
+                "fecha": c.fecha.isoformat(),
+                "moneda_origen": c.moneda_origen,
+                "monto_origen": Decimal(c.monto_origen),
+                "moneda_destino": c.moneda_destino,
+                "monto_destino": Decimal(c.monto_destino),
+                "notas": c.notas,
+            }
+            for c in rows
+        ]
+
     def _month_movements(self, usuario_id: UUID, moneda: str, desde, hasta):
         return self.db.query(Transaccion).filter(
             Transaccion.usuario_id == usuario_id,

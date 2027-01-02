@@ -84,6 +84,7 @@ from app.routers.monedas_usuario import router as monedas_usuario_router
 from app.routers.balance_inicial import router as balance_inicial_router
 from app.routers.reportes import router as reportes_router
 from app.routers.patrimonio import router as patrimonio_router
+from app.routers.cambios_moneda import router as cambios_moneda_router
 from app.repositories.cierre_mensual_repository import CierreMensualError, MesCerradoError
 from app.middleware.rate_limiting import RateLimitingMiddleware
 from app.middleware.security import (
@@ -318,6 +319,7 @@ app.include_router(
 # 📊 Reporte mensual (balance por moneda, evolución, cierre de mes)
 app.include_router(reportes_router, prefix="/api/v1/reportes", tags=["Reportes"])
 app.include_router(patrimonio_router, prefix="/api/v1/patrimonio", tags=["Patrimonio"])
+app.include_router(cambios_moneda_router, prefix="/api/v1/cambios-moneda", tags=["Cambios de moneda"])
 
 
 @app.get("/")

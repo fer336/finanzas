@@ -14,7 +14,7 @@ from uuid import UUID
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
-from app.models.db_models import BalanceInicial, CierreMensual, Transaccion
+from app.models.db_models import BalanceInicial, CambioMoneda, CierreMensual, Transaccion
 
 DEFAULT_CURRENCY = "ARS"
 
@@ -66,6 +66,24 @@ def sum_income_expenses(
         query = query.filter(Transaccion.fecha_transaccion >= desde)
     ingresos, gastos = query.first()
     return Decimal(ingresos), Decimal(gastos)
+
+
+def net_exchanges(db: Session, usuario_id: UUID, moneda: str, desde: date, hasta: date) -> Decimal:
+    """Money received minus money given in one currency through exchanges (dates inclusive)."""
+    moneda = moneda.upper()
+    neto = (
+        db.query(
+            func.coalesce(func.sum(case((CambioMoneda.moneda_destino == moneda, CambioMoneda.monto_destino), else_=0)), 0)
+            - func.coalesce(func.sum(case((CambioMoneda.moneda_origen == moneda, CambioMoneda.monto_origen), else_=0)), 0)
+        )
+        .filter(
+            CambioMoneda.usuario_id == usuario_id,
+            CambioMoneda.fecha >= desde,
+            CambioMoneda.fecha <= hasta,
+        )
+        .scalar()
+    )
+    return Decimal(neto)
 
 
 def carried_balances(db: Session, usuario_id: UUID, mes: str) -> Dict[str, Decimal]:

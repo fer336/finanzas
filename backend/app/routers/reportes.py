@@ -23,6 +23,7 @@ from app.repositories.cierre_mensual_repository import CierreMensualRepository
 from app.repositories.movimientos_mensuales import (
     DEFAULT_CURRENCY,
     month_range,
+    net_exchanges,
     next_month,
     previous_month,
     sum_income_expenses,
@@ -153,7 +154,12 @@ def get_evolucion(
         else:
             desde, fin = month_range(mes)
             ingresos, gastos = sum_income_expenses(db, current_user.id, moneda, desde, fin)
-            saldo_final = reporte.calcular_saldo_inicial(current_user.id, mes, moneda) + ingresos - gastos
+            saldo_final = (
+                reporte.calcular_saldo_inicial(current_user.id, mes, moneda)
+                + ingresos
+                - gastos
+                + net_exchanges(db, current_user.id, moneda, desde, fin)
+            )
         puntos.append(
             {
                 "mes": mes,
@@ -184,7 +190,12 @@ ANALISIS_GUIA = {
         ),
         "total_ingresos": "Suma de ingresos del mes en esa moneda.",
         "total_gastos": "Suma de gastos del mes en esa moneda, en positivo.",
-        "saldo_final": "saldo_inicial + total_ingresos - total_gastos.",
+        "saldo_final": "saldo_inicial + total_ingresos - total_gastos + cambios_neto.",
+        "cambios_neto": (
+            "Lo recibido menos lo entregado en esa moneda al cambiar plata de una moneda a otra. "
+            "No es ingreso ni gasto."
+        ),
+        "cambios_moneda": "Detalle de esos cambios: fecha, moneda y monto entregados, moneda y monto recibidos.",
         "resultado_mes": "total_ingresos - total_gastos.",
         "tasa_ahorro": "Porcentaje de los ingresos que quedó sin gastar; null si no hubo ingresos.",
         "ingresos_por_categoria / gastos_por_categoria": (

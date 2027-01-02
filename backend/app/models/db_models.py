@@ -622,6 +622,47 @@ class BalanceInicial(Base):
         }
 
 
+class CambioMoneda(Base):
+    """Money exchanged from one currency to another.
+
+    It moves both monthly balances but is neither income nor an expense, so it lives
+    apart from transacciones and never reaches their totals.
+    """
+
+    __tablename__ = "cambios_moneda"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    usuario_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("usuarios.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    fecha = Column(Date, nullable=False)
+    moneda_origen = Column(String(10), nullable=False)
+    monto_origen = Column(Numeric(15, 2), nullable=False)
+    moneda_destino = Column(String(10), nullable=False)
+    monto_destino = Column(Numeric(15, 2), nullable=False)
+    notas = Column(Text, nullable=True)
+    creado_en = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("monto_origen > 0 AND monto_destino > 0", name="check_cambio_montos_positive"),
+        CheckConstraint("moneda_origen <> moneda_destino", name="check_cambio_monedas_distintas"),
+        Index("idx_cambios_moneda_usuario_fecha", "usuario_id", "fecha"),
+    )
+
+    def to_dict(self):
+        return {
+            "id": str(self.id),
+            "fecha": self.fecha.isoformat(),
+            "moneda_origen": self.moneda_origen,
+            "monto_origen": float(self.monto_origen),
+            "moneda_destino": self.moneda_destino,
+            "monto_destino": float(self.monto_destino),
+            "notas": self.notas,
+        }
+
+
 class PatrimonioItem(Base):
     """Asset or liability the user records by hand for the net worth view.
 

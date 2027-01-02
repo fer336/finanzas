@@ -19,6 +19,12 @@ class TransaccionRepository:
     def __init__(self, db: Session):
         self.db = db
     
+    def get_anios(self, usuario_id: UUID) -> List[int]:
+        """Years with movements of one user, newest first."""
+        anio = extract("year", Transaccion.fecha_transaccion)
+        rows = self.db.query(anio).filter(Transaccion.usuario_id == usuario_id).distinct().order_by(anio.desc())
+        return [int(row[0]) for row in rows]
+
     def get_all(
         self,
         usuario_id: Optional[UUID] = None,
